@@ -151,7 +151,7 @@ export function App() {
   };
 
   return (
-    <div className="min-h-dvh bg-[#090D16] text-slate-50">
+    <div className="min-h-dvh bg-black text-[#EDEDED]">
       <TopBar
         operationalDate={expedienteAtual?.data ?? activeShiftDate}
         turnoInfo={expedienteAtual?.turnoInfo}

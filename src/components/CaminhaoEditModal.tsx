@@ -110,29 +110,29 @@ export function CaminhaoEditModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 p-0 sm:p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="Editar caminhão"
     >
-      <div className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl border border-slate-700 bg-[#111827] p-5 pb-safe shadow-2xl">
+      <div className="w-full max-w-lg rounded-t-2xl sm:rounded-2xl border border-[#262626] bg-[#0A0A0A] p-5 pb-safe shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-extrabold text-slate-50">
+          <h2 className="text-base font-bold tracking-tight text-white">
             Editar Caminhão
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Fechar"
-            className="rounded-xl bg-slate-800 p-2 text-slate-300 hover:bg-slate-700"
+            className="rounded-lg border border-[#262626] bg-black p-2 text-[#A1A1A1] hover:text-white"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-400">
+            <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
               Botões Rápidos {caixasLocked ? '(definido pelas caixas)' : ''}
             </label>
             <div className="grid grid-cols-2 gap-2.5">
@@ -146,16 +146,16 @@ export function CaminhaoEditModal({
                     key={btn.id}
                     type="button"
                     onClick={() => handleSelectButton(btn)}
-                    className={`min-h-[52px] rounded-2xl border px-3 py-2 text-left transition ${
+                    className={`min-h-[52px] rounded-lg border px-3 py-2 text-left transition ${
                       selected
                         ? styles.pillActive
-                        : 'border-slate-700 bg-slate-900 text-slate-400'
+                        : 'border-[#222222] bg-black text-[#888888] hover:border-[#333333]'
                     }`}
                   >
-                    <div className="text-sm font-black tabular-nums">
+                    <div className={`text-sm font-bold tabular-nums ${selected ? styles.valueText : 'text-[#EDEDED]'}`}>
                       {formatBRL(btn.valor)}
                     </div>
-                    <div className="truncate text-[11px] font-semibold opacity-85">
+                    <div className="truncate text-[11px] font-medium opacity-85">
                       {btn.label}
                     </div>
                   </button>
@@ -166,7 +166,7 @@ export function CaminhaoEditModal({
 
           <div className="grid grid-cols-3 gap-2.5">
             <div>
-              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
                 Valor (R$)
               </label>
               <input
@@ -180,12 +180,12 @@ export function CaminhaoEditModal({
                   setValorComissaoStr(e.target.value);
                   setBotaoLabel('');
                 }}
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-3 text-sm font-bold text-slate-100 tabular-nums disabled:opacity-60 focus:border-emerald-400 focus:outline-none"
+                className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-sm font-semibold text-white tabular-nums disabled:opacity-50 focus:border-white/50 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="mb-1.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <label className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
                 <Package className="h-3 w-3" />
                 Caixas
               </label>
@@ -196,12 +196,12 @@ export function CaminhaoEditModal({
                 value={caixasStr}
                 onChange={(e) => handleCaixasChange(e.target.value)}
                 placeholder="Opc."
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-3 text-sm font-bold text-slate-100 placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
+                className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-sm font-semibold text-white placeholder:text-[#555555] focus:border-white/50 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
                 Horário
               </label>
               <input
@@ -209,13 +209,13 @@ export function CaminhaoEditModal({
                 required
                 value={horario}
                 onChange={(e) => setHorario(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-3 text-sm font-bold text-slate-100 focus:border-emerald-400 focus:outline-none"
+                className="w-full rounded-lg border border-[#262626] bg-black px-2.5 py-2.5 text-sm font-semibold text-white focus:border-white/50 focus:outline-none"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-400">
+            <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
               Placa / Identificação / Obs. (opcional)
             </label>
             <input
@@ -224,25 +224,25 @@ export function CaminhaoEditModal({
               value={identificacao}
               onChange={(e) => setIdentificacao(e.target.value)}
               placeholder="Ex.: ABC-1234 • Doca 3"
-              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-3 text-base font-medium text-slate-100 placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
+              className="w-full rounded-lg border border-[#262626] bg-black px-3.5 py-2.5 text-sm font-medium text-white placeholder:text-[#555555] focus:border-white/50 focus:outline-none"
             />
           </div>
 
-          <div className="flex gap-3 pt-2">
+          <div className="flex gap-2.5 pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 min-h-[52px] rounded-2xl border border-slate-700 bg-slate-800/80 font-bold text-slate-300 active:scale-95"
+              className="flex-1 min-h-[48px] rounded-lg border border-[#262626] bg-black text-sm font-semibold text-[#A1A1A1] hover:text-white active:scale-95"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="flex-1 min-h-[52px] inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 font-extrabold text-slate-950 shadow-lg shadow-emerald-500/20 active:scale-95 disabled:opacity-50"
+              className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 rounded-lg bg-white text-sm font-semibold text-black hover:bg-[#E5E5E5] active:scale-95 disabled:opacity-50"
             >
               <Save className="h-4 w-4" />
-              {saving ? 'Salvando...' : 'Salvar Alteração'}
+              {saving ? 'Salvando...' : 'Salvar'}
             </button>
           </div>
         </form>

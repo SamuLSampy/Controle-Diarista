@@ -65,19 +65,19 @@ export function ExpedienteView({
   if (loading && !detalhe) {
     return (
       <div className="space-y-4">
-        <div className="h-14 animate-pulse rounded-2xl bg-slate-800/70" />
-        <div className="h-20 animate-pulse rounded-2xl bg-slate-800/70" />
-        <div className="h-36 animate-pulse rounded-3xl bg-slate-800/70" />
-        <div className="h-28 animate-pulse rounded-2xl bg-slate-800/70" />
+        <div className="h-14 animate-pulse rounded-xl border border-[#1A1A1A] bg-[#0A0A0A]" />
+        <div className="h-20 animate-pulse rounded-xl border border-[#1A1A1A] bg-[#0A0A0A]" />
+        <div className="h-36 animate-pulse rounded-xl border border-[#1A1A1A] bg-[#0A0A0A]" />
+        <div className="h-28 animate-pulse rounded-xl border border-[#1A1A1A] bg-[#0A0A0A]" />
       </div>
     );
   }
 
   if (!detalhe) {
     return (
-      <div className="rounded-2xl border border-rose-500/40 bg-rose-950/30 p-5 text-center">
-        <AlertCircle className="mx-auto h-8 w-8 text-rose-400" />
-        <p className="mt-2 text-sm font-bold text-rose-200">
+      <div className="rounded-xl border border-rose-500/40 bg-[#0A0A0A] p-5 text-center">
+        <AlertCircle className="mx-auto h-7 w-7 text-rose-400" />
+        <p className="mt-2 text-sm font-semibold text-rose-300">
           Não foi possível carregar o expediente.
         </p>
       </div>
@@ -256,13 +256,13 @@ export function ExpedienteView({
   return (
     <div className="space-y-4">
       {/* 0. Barra do Turno / Expediente Operacional */}
-      <section className="rounded-2xl border border-slate-800/90 bg-[#111827] px-3 py-2.5">
+      <section className="rounded-xl border border-[#1F1F1F] bg-[#0A0A0A] px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             aria-label="Turno anterior"
             onClick={() => onSelectDate(addDays(data, -1))}
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-800 text-slate-200 active:scale-95"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#222222] bg-black text-[#A1A1A1] hover:text-white active:scale-95"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
@@ -270,13 +270,13 @@ export function ExpedienteView({
           <div className="min-w-0 flex-1 text-center">
             <div className="flex items-center justify-center gap-1.5">
               {turnoInfo.isOvernight && (
-                <Moon className="h-3.5 w-3.5 text-indigo-300 shrink-0" />
+                <Moon className="h-3.5 w-3.5 text-[#888888] shrink-0" />
               )}
-              <p className="truncate text-sm font-extrabold text-slate-100">
+              <p className="truncate text-sm font-semibold tracking-tight text-white">
                 Turno {formatDateShortLabel(data)}
               </p>
             </div>
-            <p className="text-[11px] font-medium text-slate-400 tabular-nums">
+            <p className="text-[11px] text-[#777777] tabular-nums">
               {turnoInfo.isOvernight
                 ? `${formatDayMonthBR(data)} (${config.horarioInicioExpediente}) → ${formatDayMonthBR(shiftEndDate)} (${config.horarioFimExpediente})`
                 : `Horário ${config.horarioInicioExpediente} → ${config.horarioFimExpediente}`}
@@ -287,7 +287,7 @@ export function ExpedienteView({
             type="button"
             aria-label="Próximo turno"
             onClick={() => onSelectDate(addDays(data, 1))}
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-800 text-slate-200 active:scale-95"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#222222] bg-black text-[#A1A1A1] hover:text-white active:scale-95"
           >
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -295,13 +295,13 @@ export function ExpedienteView({
 
         {(turnoInfo.inAfterMidnightPortion && isCurrentActiveShift) ||
         !isCurrentActiveShift ? (
-          <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-2 text-[11px]">
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#1A1A1A] pt-2 text-[11px]">
             {turnoInfo.inAfterMidnightPortion && isCurrentActiveShift ? (
-              <span className="font-semibold text-indigo-300">
+              <span className="font-medium text-[#A1A1A1]">
                 Madrugada do turno noturno — lançamentos continuam neste expediente.
               </span>
             ) : (
-              <span className="font-semibold text-amber-300">
+              <span className="font-medium text-amber-400">
                 Visualizando outro dia ({formatDayMonthBR(data)})
               </span>
             )}
@@ -310,7 +310,7 @@ export function ExpedienteView({
               <button
                 type="button"
                 onClick={() => onSelectDate(activeShiftDate)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500/20 px-2 py-1 font-bold text-emerald-300"
+                className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-black hover:bg-[#E5E5E5]"
               >
                 <RotateCcw className="h-3 w-3" />
                 Turno atual
@@ -323,16 +323,16 @@ export function ExpedienteView({
       {/* 1. Controle de Presença do Dia + Desativar (Feriado/Folga) */}
       <section aria-label="Controle de presença do dia" className="space-y-2">
         {currentStatus === 'folga' ? (
-          <div className="rounded-2xl border border-indigo-400/45 bg-indigo-950/35 p-4">
+          <div className="rounded-xl border border-[#262626] bg-[#0A0A0A] p-3.5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <PowerOff className="h-5 w-5 shrink-0 text-indigo-300" />
+                <PowerOff className="h-4 w-4 shrink-0 text-violet-400" />
                 <div className="min-w-0">
-                  <p className="text-sm font-extrabold text-indigo-100">
+                  <p className="text-sm font-semibold text-white">
                     Dia Desativado (Feriado / Folga)
                   </p>
-                  <p className="text-xs text-indigo-200/80">
-                    Não conta diária e <strong>não faz perder</strong> o presenteísmo da semana.
+                  <p className="text-xs text-[#888888]">
+                    Não conta diária e <strong className="text-[#EDEDED]">não faz perder</strong> o presenteísmo da semana.
                   </p>
                 </div>
               </div>
@@ -341,7 +341,7 @@ export function ExpedienteView({
                 type="button"
                 disabled={submitting}
                 onClick={handleClearDay}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-indigo-300/50 bg-indigo-500/25 px-3 py-2 text-xs font-extrabold text-indigo-100 active:scale-95"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black hover:bg-[#E5E5E5] active:scale-95"
               >
                 <Power className="h-3.5 w-3.5" />
                 Reativar
@@ -355,22 +355,28 @@ export function ExpedienteView({
                 type="button"
                 disabled={submitting}
                 onClick={() => handleSetPresenca('trabalhado')}
-                className={`flex min-h-[56px] items-center justify-center gap-2 rounded-2xl border px-3 py-2.5 text-left transition active:scale-[0.98] ${
+                className={`flex min-h-[54px] items-center justify-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition active:scale-[0.98] ${
                   currentStatus === 'trabalhado'
-                    ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 shadow-lg shadow-emerald-950/40'
-                    : 'border-slate-700/90 bg-[#111827] text-slate-300 hover:border-slate-600'
+                    ? 'border-white bg-white text-black'
+                    : 'border-[#262626] bg-[#0A0A0A] text-[#EDEDED] hover:border-[#3A3A3A]'
                 }`}
               >
                 <Check
-                  className={`h-5 w-5 shrink-0 ${
+                  className={`h-4 w-4 shrink-0 ${
                     currentStatus === 'trabalhado'
-                      ? 'text-emerald-400'
-                      : 'text-slate-500'
+                      ? 'text-emerald-600 stroke-[2.5]'
+                      : 'text-[#666666]'
                   }`}
                 />
                 <div className="min-w-0 leading-tight">
-                  <div className="text-sm font-extrabold">Presente</div>
-                  <div className="text-[11px] font-semibold opacity-85 tabular-nums">
+                  <div className="text-sm font-bold">Presente</div>
+                  <div
+                    className={`text-[11px] font-medium tabular-nums ${
+                      currentStatus === 'trabalhado'
+                        ? 'text-black/70'
+                        : 'text-[#888888]'
+                    }`}
+                  >
                     Diária {formatBRL(config.valorDiaria)}
                   </div>
                 </div>
@@ -380,20 +386,20 @@ export function ExpedienteView({
                 type="button"
                 disabled={submitting}
                 onClick={() => handleSetPresenca('falta')}
-                className={`flex min-h-[56px] items-center justify-center gap-2 rounded-2xl border px-3 py-2.5 text-left transition active:scale-[0.98] ${
+                className={`flex min-h-[54px] items-center justify-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition active:scale-[0.98] ${
                   currentStatus === 'falta'
-                    ? 'border-rose-400 bg-rose-500/20 text-rose-200 shadow-lg shadow-rose-950/40'
-                    : 'border-slate-700/90 bg-[#111827] text-slate-300 hover:border-slate-600'
+                    ? 'border-rose-500/70 bg-[#140709] text-rose-200'
+                    : 'border-[#262626] bg-[#0A0A0A] text-[#EDEDED] hover:border-[#3A3A3A]'
                 }`}
               >
                 <XCircle
-                  className={`h-5 w-5 shrink-0 ${
-                    currentStatus === 'falta' ? 'text-rose-400' : 'text-slate-500'
+                  className={`h-4 w-4 shrink-0 ${
+                    currentStatus === 'falta' ? 'text-rose-400' : 'text-[#666666]'
                   }`}
                 />
                 <div className="min-w-0 leading-tight">
-                  <div className="text-sm font-extrabold">Falta</div>
-                  <div className="text-[11px] font-semibold opacity-80">
+                  <div className="text-sm font-bold">Falta</div>
+                  <div className="text-[11px] font-medium text-[#888888]">
                     Zera presenteísmo
                   </div>
                 </div>
@@ -404,17 +410,17 @@ export function ExpedienteView({
               type="button"
               disabled={submitting}
               onClick={() => handleSetPresenca('folga')}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-[#0E1422] py-2 text-xs font-bold text-slate-400 transition hover:border-indigo-500/40 hover:text-indigo-300 active:scale-[0.99]"
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#1F1F1F] bg-[#050505] py-2 text-xs font-medium text-[#888888] transition hover:border-[#333333] hover:text-[#EDEDED] active:scale-[0.99]"
             >
-              <PowerOff className="h-3.5 w-3.5 text-indigo-400" />
+              <PowerOff className="h-3.5 w-3.5 text-violet-400" />
               Desativar este dia (Feriado / Folga sem perder presenteísmo)
             </button>
           </>
         )}
 
         {confirmFaltaOpen && (
-          <div className="rounded-2xl border border-rose-500/50 bg-rose-950/45 p-3.5 text-sm">
-            <p className="font-bold text-rose-200">
+          <div className="rounded-xl border border-rose-500/40 bg-[#0A0A0A] p-3.5 text-sm">
+            <p className="font-semibold text-rose-300">
               Você já tem {caminhoes.length}{' '}
               {caminhoes.length === 1 ? 'caminhão lançado' : 'caminhões lançados'} neste
               expediente. Confirmar falta e zerar o presenteísmo da semana?
@@ -423,14 +429,14 @@ export function ExpedienteView({
               <button
                 type="button"
                 onClick={() => setConfirmFaltaOpen(false)}
-                className="flex-1 min-h-[44px] rounded-xl border border-slate-700 bg-slate-800 font-bold text-slate-200"
+                className="flex-1 min-h-[42px] rounded-lg border border-[#262626] bg-black text-xs font-semibold text-[#A1A1A1]"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={() => handleSetPresenca('falta')}
-                className="flex-1 min-h-[44px] rounded-xl bg-rose-500 font-extrabold text-white"
+                className="flex-1 min-h-[42px] rounded-lg bg-rose-500 text-xs font-bold text-white"
               >
                 Confirmar Falta
               </button>
@@ -442,40 +448,40 @@ export function ExpedienteView({
       {/* 2. Destaque de Comissão do Expediente */}
       <section
         aria-label="Comissão do expediente"
-        className="relative overflow-hidden rounded-3xl border border-emerald-500/35 bg-gradient-to-br from-[#111E2D] via-[#101827] to-[#0C1320] p-5 shadow-xl"
+        className="rounded-xl border border-[#262626] bg-gradient-to-b from-[#111111] to-[#050505] p-5"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-extrabold uppercase tracking-widest text-emerald-400">
+            <p className="text-[11px] font-semibold uppercase tracking-widest text-[#888888]">
               Comissão do Expediente
             </p>
-            <p className="mt-1 text-4xl font-black tracking-tight text-white tabular-nums">
+            <p className="mt-1.5 text-4xl font-extrabold tracking-tight text-white tabular-nums">
               {formatBRL(resumoDia.totalComissoes)}
             </p>
           </div>
 
-          <div className="rounded-2xl border border-slate-700/80 bg-slate-900/80 px-3.5 py-2 text-right">
-            <div className="flex items-center justify-end gap-1.5 text-slate-300">
-              <Truck className="h-4 w-4 text-sky-400" />
-              <span className="text-xl font-black tabular-nums">
+          <div className="rounded-lg border border-[#262626] bg-black px-3 py-2 text-right">
+            <div className="flex items-center justify-end gap-1.5 text-white">
+              <Truck className="h-3.5 w-3.5 text-[#888888]" />
+              <span className="text-lg font-bold tabular-nums">
                 {resumoDia.quantidadeCaminhoes}
               </span>
             </div>
-            <p className="text-[11px] font-semibold text-slate-400">
+            <p className="text-[10px] font-medium text-[#777777]">
               {resumoDia.quantidadeCaminhoes === 1 ? 'caminhão' : 'caminhões'}
             </p>
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/90 pt-3 text-xs">
-          <div className="flex flex-wrap items-center gap-1.5 text-slate-300 tabular-nums">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#1F1F1F] pt-3 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
             {resumoDia.detalhePorValor.length === 0 ? (
-              <span className="text-slate-500">Sem comissões lançadas</span>
+              <span className="text-[#666666]">Sem comissões lançadas</span>
             ) : (
               resumoDia.detalhePorValor.map((item) => (
                 <span
                   key={item.valor}
-                  className="rounded-lg bg-slate-800/90 border border-slate-700/70 px-2 py-0.5 font-bold text-slate-200"
+                  className="rounded-md border border-[#242424] bg-black px-2 py-0.5 text-[11px] font-semibold text-[#EDEDED]"
                 >
                   {item.quantidade}× {formatBRL(item.valor)}
                 </span>
@@ -483,9 +489,9 @@ export function ExpedienteView({
             )}
           </div>
 
-          <div className="text-slate-400 font-semibold tabular-nums">
+          <div className="text-[#888888] font-medium tabular-nums">
             Total est.:{' '}
-            <span className="font-extrabold text-slate-100">
+            <span className="font-bold text-white">
               {formatBRL(resumoDia.totalEstimado)}
             </span>
           </div>
@@ -502,16 +508,16 @@ export function ExpedienteView({
       {/* 4. Lançamento em 1 Toque (Botões Personalizáveis) */}
       <section
         aria-label="Lançar caminhão"
-        className="rounded-3xl border border-slate-800 bg-[#111827] p-4 shadow-lg"
+        className="rounded-xl border border-[#1F1F1F] bg-[#0A0A0A] p-4"
       >
         <div className="mb-3 flex items-center justify-between gap-2">
-          <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
             Lançamento em 1 Toque
           </h2>
           <button
             type="button"
             onClick={onOpenCustomButtons}
-            className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2 py-1 text-[11px] font-bold text-slate-300 hover:text-white active:scale-95"
+            className="inline-flex items-center gap-1 rounded-md border border-[#262626] bg-black px-2 py-1 text-[11px] font-medium text-[#A1A1A1] hover:text-white active:scale-95"
           >
             <SlidersHorizontal className="h-3 w-3" />
             Personalizar
@@ -519,7 +525,7 @@ export function ExpedienteView({
         </div>
 
         <div
-          className={`grid gap-3 ${
+          className={`grid gap-2.5 ${
             config.botoesComissao.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
           }`}
         >
@@ -531,19 +537,20 @@ export function ExpedienteView({
                 type="button"
                 disabled={submitting}
                 onClick={() => handleLaunchTruck(btn)}
-                className={`flex min-h-[88px] flex-col items-center justify-center rounded-2xl border-2 px-3 py-3 text-center shadow-lg transition active:scale-95 disabled:opacity-50 ${styles.button}`}
+                className={`relative flex min-h-[86px] flex-col items-center justify-center overflow-hidden rounded-xl border px-3 py-3 text-center transition active:scale-95 disabled:opacity-50 ${styles.button}`}
               >
-                <span className="inline-flex items-center gap-1 text-sm font-extrabold">
-                  <Plus className={`h-4 w-4 ${styles.valueText}`} />
+                <span className={`absolute top-0 inset-x-0 h-[2px] ${styles.topAccent}`} />
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#EDEDED]">
+                  <Plus className={`h-3.5 w-3.5 ${styles.valueText}`} />
                   <span className="truncate max-w-[130px]">{btn.label}</span>
                 </span>
                 <span
-                  className={`mt-0.5 text-2xl font-black tabular-nums ${styles.valueText}`}
+                  className={`mt-1 text-2xl font-extrabold tracking-tight tabular-nums ${styles.valueText}`}
                 >
                   {formatBRL(btn.valor)}
                 </span>
                 {btn.descricao && (
-                  <span className={`mt-0.5 text-[11px] font-semibold ${styles.subText}`}>
+                  <span className={`mt-0.5 text-[11px] font-medium ${styles.subText}`}>
                     {btn.descricao}
                   </span>
                 )}
@@ -557,9 +564,9 @@ export function ExpedienteView({
           <div>
             <label
               htmlFor="expediente-caixas"
-              className="mb-1 flex items-center gap-1 text-[11px] font-bold text-slate-400"
+              className="mb-1 flex items-center gap-1 text-[11px] font-medium text-[#888888]"
             >
-              <Package className="h-3.5 w-3.5" />
+              <Package className="h-3 w-3" />
               Qtd. caixas (opcional)
             </label>
             <input
@@ -570,14 +577,14 @@ export function ExpedienteView({
               value={caixasInput}
               onChange={(e) => setCaixasInput(e.target.value)}
               placeholder="Ex.: 850"
-              className="w-full rounded-xl border border-slate-700 bg-slate-900/90 px-3 py-2.5 text-sm font-bold text-slate-100 placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
+              className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-sm font-semibold text-white placeholder:text-[#555555] focus:border-white/50 focus:outline-none"
             />
           </div>
 
           <div>
             <label
               htmlFor="expediente-placa"
-              className="mb-1 block text-[11px] font-bold text-slate-400"
+              className="mb-1 block text-[11px] font-medium text-[#888888]"
             >
               Placa / Obs. (opcional)
             </label>
@@ -588,7 +595,7 @@ export function ExpedienteView({
               value={identificacaoInput}
               onChange={(e) => setIdentificacaoInput(e.target.value)}
               placeholder="Ex.: ABC-1234"
-              className="w-full rounded-xl border border-slate-700 bg-slate-900/90 px-3 py-2.5 text-sm font-medium text-slate-100 placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
+              className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-sm font-medium text-white placeholder:text-[#555555] focus:border-white/50 focus:outline-none"
             />
           </div>
         </div>
@@ -598,85 +605,80 @@ export function ExpedienteView({
             type="button"
             disabled={submitting}
             onClick={() => handleLaunchTruck()}
-            className="mt-3 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3 text-base font-black text-slate-950 shadow-lg shadow-emerald-500/20 active:scale-[0.98] disabled:opacity-50"
+            className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-bold text-black hover:bg-[#E5E5E5] active:scale-[0.98] disabled:opacity-50"
           >
-            <Plus className="h-5 w-5" />
+            <Plus className="h-4 w-4" />
             Lançar {parsedCaixas} caixas ({formatBRL(autoMatch.valor)})
           </button>
         )}
       </section>
 
-      {/* 5. Lista de Caminhões do Expediente */}
-      <section aria-label="Caminhões lançados no expediente" className="space-y-2.5">
+      {/* 5. Lista de Caminhões do Expediente (Estilo lista agrupada Vercel) */}
+      <section aria-label="Caminhões lançados no expediente" className="space-y-2">
         <div className="flex items-center justify-between px-1">
-          <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
             Caminhões do Expediente ({caminhoes.length})
           </h2>
           {caminhoes.length > 0 && (
-            <span className="text-xs font-semibold text-slate-500">
+            <span className="text-[11px] font-medium text-[#666666]">
               Mais recentes primeiro
             </span>
           )}
         </div>
 
         {caminhoes.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-800 bg-[#0E1422] p-6 text-center">
-            <Truck className="mx-auto h-7 w-7 text-slate-600" />
-            <p className="mt-2 text-sm font-bold text-slate-400">
+          <div className="rounded-xl border border-dashed border-[#242424] bg-[#050505] p-6 text-center">
+            <Truck className="mx-auto h-6 w-6 text-[#444444]" />
+            <p className="mt-2 text-sm font-medium text-[#888888]">
               Nenhum caminhão lançado neste expediente.
             </p>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-[#555555]">
               Toque em um dos botões acima para registrar em 1 toque.
             </p>
           </div>
         ) : (
-          <ul className="space-y-2.5">
+          <ul className="divide-y divide-[#1A1A1A] overflow-hidden rounded-xl border border-[#1F1F1F] bg-[#0A0A0A]">
             {caminhoes.map((cam, index) => {
               const isConfirming = confirmDeleteId === cam._id;
               const badgeStyle = getButtonColorStyle(cam.botaoCor, cam.valorComissao);
               return (
-                <li
-                  key={cam._id}
-                  className="rounded-2xl border border-slate-800 bg-[#111827] p-3.5"
-                >
+                <li key={cam._id} className="p-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
                       <span
-                        className={`inline-flex min-w-[78px] items-center justify-center rounded-xl border px-2.5 py-2 text-sm font-black tabular-nums ${badgeStyle.badge}`}
+                        className={`inline-flex min-w-[76px] items-center justify-center rounded-lg border px-2.5 py-1.5 text-sm font-bold tabular-nums ${badgeStyle.badge}`}
                       >
                         {formatBRL(cam.valorComissao)}
                       </span>
 
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-extrabold text-slate-100 tabular-nums">
+                          <span className="text-sm font-semibold text-white tabular-nums">
                             {cam.horario}
                           </span>
-                          <span className="text-[11px] font-semibold text-slate-500">
+                          <span className="text-[11px] text-[#666666]">
                             #{caminhoes.length - index}
                           </span>
                           {cam.botaoLabel && (
-                            <span className="truncate rounded-md bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-300">
+                            <span className="truncate rounded-md border border-[#222222] bg-black px-1.5 py-0.5 text-[10px] font-medium text-[#A1A1A1]">
                               {cam.botaoLabel}
                             </span>
                           )}
                         </div>
 
-                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[#888888]">
                           {cam.quantidadeCaixas !== null && (
-                            <span className="font-semibold text-slate-300 tabular-nums">
+                            <span className="font-medium text-[#EDEDED] tabular-nums">
                               {cam.quantidadeCaixas} cx
                             </span>
                           )}
                           {cam.identificacao && (
-                            <span className="truncate font-medium text-slate-400">
-                              • {cam.identificacao}
-                            </span>
+                            <span className="truncate">• {cam.identificacao}</span>
                           )}
                           {cam.quantidadeCaixas === null &&
                             !cam.identificacao &&
                             !cam.botaoLabel && (
-                              <span className="text-slate-500">
+                              <span className="text-[#666666]">
                                 Lançamento rápido
                               </span>
                             )}
@@ -692,9 +694,9 @@ export function ExpedienteView({
                           setConfirmDeleteId(null);
                           setEditingCaminhao(cam);
                         }}
-                        className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-700 bg-slate-800/80 text-slate-200 active:scale-95"
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#222222] bg-black text-[#A1A1A1] hover:text-white active:scale-95"
                       >
-                        <Edit3 className="h-4 w-4" />
+                        <Edit3 className="h-3.5 w-3.5" />
                       </button>
 
                       <button
@@ -703,27 +705,27 @@ export function ExpedienteView({
                         onClick={() =>
                           setConfirmDeleteId(isConfirming ? null : cam._id)
                         }
-                        className={`flex h-10 w-10 items-center justify-center rounded-xl border active:scale-95 ${
+                        className={`flex h-9 w-9 items-center justify-center rounded-lg border active:scale-95 ${
                           isConfirming
-                            ? 'border-rose-400 bg-rose-500/25 text-rose-300'
-                            : 'border-slate-700 bg-slate-800/80 text-rose-400'
+                            ? 'border-rose-500/60 bg-rose-500/15 text-rose-400'
+                            : 'border-[#222222] bg-black text-[#888888] hover:text-rose-400'
                         }`}
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
 
                   {isConfirming && (
-                    <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2">
-                      <span className="text-xs font-bold text-rose-200">
+                    <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-rose-500/35 bg-black px-3 py-2">
+                      <span className="text-xs font-medium text-rose-300">
                         Excluir este caminhão?
                       </span>
                       <div className="flex gap-2">
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
-                          className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-200"
+                          className="rounded-md border border-[#262626] bg-[#111111] px-3 py-1 text-xs font-medium text-[#EDEDED]"
                         >
                           Não
                         </button>
@@ -731,9 +733,9 @@ export function ExpedienteView({
                           type="button"
                           disabled={submitting}
                           onClick={() => handleDeleteTruck(cam._id)}
-                          className="rounded-lg bg-rose-500 px-3 py-1.5 text-xs font-extrabold text-white"
+                          className="rounded-md bg-rose-500 px-3 py-1 text-xs font-semibold text-white"
                         >
-                          Sim, excluir
+                          Excluir
                         </button>
                       </div>
                     </div>

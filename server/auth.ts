@@ -103,12 +103,18 @@ export async function verifyGoogleIdToken(credential: string) {
   };
 }
 
-export function setSessionCookie(res: Response, userId: string): void {
+export function setSessionCookie(
+  req: Request,
+  res: Response,
+  userId: string
+): void {
   const token = signSessionToken(userId);
+  const isHttps =
+    Boolean(req.secure) || req.headers['x-forwarded-proto'] === 'https';
   res.cookie(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production' && process.env.ALLOW_INSECURE_COOKIE !== 'true',
+    secure: isHttps,
     maxAge: SESSION_TTL_MS,
     path: '/',
   });

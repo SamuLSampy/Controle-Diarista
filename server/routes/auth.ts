@@ -115,7 +115,7 @@ authRouter.post('/google', async (req, res, next) => {
       }
     }
 
-    setSessionCookie(res, userId);
+    setSessionCookie(req, res, userId);
 
     res.json({
       authenticated: true,

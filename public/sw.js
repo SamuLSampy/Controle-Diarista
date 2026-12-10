@@ -1,4 +1,4 @@
-const CACHE_NAME = 'diarias-log-v1';
+const CACHE_NAME = 'diarias-log-v2';
 const STATIC_SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -27,6 +27,11 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
+
+  // Nunca interceptar requisições cross-origin (ex.: Google Identity Services, avatares Google)
+  if (url.origin !== self.location.origin) {
+    return;
+  }
 
   // Nunca fazer cache de chamadas da API
   if (url.pathname.startsWith('/api/')) {

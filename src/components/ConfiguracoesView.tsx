@@ -76,7 +76,6 @@ export function ConfiguracoesView({
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [checkingHealth, setCheckingHealth] = useState(false);
 
-  // Editor inline de botão de caminhão
   const [editingBtnId, setEditingBtnId] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [btnLabel, setBtnLabel] = useState('');
@@ -263,27 +262,27 @@ export function ConfiguracoesView({
   return (
     <div className="space-y-4">
       {/* 1. Conta Google */}
-      <section className="rounded-3xl border border-slate-800 bg-[#111827] p-4 shadow-lg">
+      <section className="rounded-xl border border-[#1F1F1F] bg-[#0A0A0A] p-4">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             {auth?.authenticated && auth.user?.foto ? (
               <img
                 src={auth.user.foto}
                 alt={auth.user.nome}
-                className="h-11 w-11 rounded-full border border-emerald-400/40 object-cover"
+                className="h-10 w-10 rounded-full border border-[#333333] object-cover"
               />
             ) : (
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-sky-500/15 border border-sky-500/30 text-sky-300">
-                <User className="h-5 w-5" />
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#262626] bg-black text-white">
+                <User className="h-4 w-4" />
               </div>
             )}
             <div className="min-w-0">
-              <p className="text-sm font-extrabold text-slate-100 truncate">
+              <p className="truncate text-sm font-semibold text-white">
                 {auth?.authenticated && auth.user
                   ? auth.user.nome
                   : 'Conta Google & Backup'}
               </p>
-              <p className="truncate text-xs text-slate-400">
+              <p className="truncate text-xs text-[#777777]">
                 {auth?.authenticated && auth.user
                   ? auth.user.email
                   : auth?.googleEnabled
@@ -296,40 +295,34 @@ export function ConfiguracoesView({
           <button
             type="button"
             onClick={onOpenAccount}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-extrabold text-slate-100 active:scale-95"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black hover:bg-[#E5E5E5] active:scale-95"
           >
-            <ShieldCheck className="h-4 w-4 text-emerald-400" />
+            <ShieldCheck className="h-3.5 w-3.5" />
             {auth?.authenticated ? 'Gerenciar' : 'Entrar'}
           </button>
         </div>
       </section>
 
-      {/* 2. Formulário Principal: Horário de Expediente, Diária, Presenteísmo e Folha */}
+      {/* 2. Formulário Principal */}
       <form onSubmit={handleSaveMainForm} className="space-y-4">
         {/* Horário de Expediente */}
-        <section className="rounded-3xl border border-slate-800 bg-[#111827] p-4 shadow-lg space-y-3.5">
+        <section className="rounded-xl border border-[#1F1F1F] bg-[#0A0A0A] p-4 space-y-3.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Clock className="h-4 w-4 text-indigo-400" />
-              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+              <Clock className="h-4 w-4 text-[#888888]" />
+              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
                 Horário do Expediente (Turno)
               </h2>
             </div>
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                overnight
-                  ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/40'
-                  : 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
-              }`}
-            >
+            <span className="inline-flex items-center gap-1 rounded-md border border-[#262626] bg-black px-2 py-0.5 text-[10px] font-semibold text-[#EDEDED]">
               {overnight ? (
                 <>
-                  <Moon className="h-3 w-3" />
+                  <Moon className="h-3 w-3 text-violet-400" />
                   Turno Noturno (2 dias)
                 </>
               ) : (
                 <>
-                  <Sun className="h-3 w-3" />
+                  <Sun className="h-3 w-3 text-amber-400" />
                   Turno Diurno
                 </>
               )}
@@ -340,7 +333,7 @@ export function ConfiguracoesView({
             <div>
               <label
                 htmlFor="cfg-inicio"
-                className="mb-1.5 block text-xs font-bold text-slate-300"
+                className="mb-1.5 block text-xs font-medium text-[#A1A1A1]"
               >
                 Entrada (Início)
               </label>
@@ -350,14 +343,14 @@ export function ConfiguracoesView({
                 required
                 value={horarioInicio}
                 onChange={(e) => setHorarioInicio(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-3 text-base font-extrabold text-slate-100 tabular-nums focus:border-emerald-400 focus:outline-none"
+                className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-base font-bold text-white tabular-nums focus:border-white/50 focus:outline-none"
               />
             </div>
 
             <div>
               <label
                 htmlFor="cfg-fim"
-                className="mb-1.5 block text-xs font-bold text-slate-300"
+                className="mb-1.5 block text-xs font-medium text-[#A1A1A1]"
               >
                 Saída (Fim)
               </label>
@@ -367,28 +360,30 @@ export function ConfiguracoesView({
                 required
                 value={horarioFim}
                 onChange={(e) => setHorarioFim(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-3 text-base font-extrabold text-slate-100 tabular-nums focus:border-emerald-400 focus:outline-none"
+                className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-base font-bold text-white tabular-nums focus:border-white/50 focus:outline-none"
               />
             </div>
           </div>
 
-          <div className="rounded-2xl border border-indigo-500/30 bg-indigo-950/25 p-3 text-xs text-indigo-100">
-            <p className="font-bold">
+          <div className="rounded-lg border border-[#1F1F1F] bg-black p-3 text-xs text-[#A1A1A1]">
+            <p className="font-semibold text-[#EDEDED]">
               {overnight
                 ? `Turno ${horarioInicio} → ${horarioFim} protegido contra virada da meia-noite`
                 : `Turno diurno ${horarioInicio} → ${horarioFim}`}
             </p>
-            <p className="mt-0.5 text-indigo-200/80">
+            <p className="mt-0.5 text-[#777777]">
               Agora ({getLocalTimeHHmm()}), os lançamentos entram no expediente de{' '}
-              <strong>{formatDateShortLabel(shiftPreview.operationalDate)}</strong>
+              <strong className="text-white">
+                {formatDateShortLabel(shiftPreview.operationalDate)}
+              </strong>
               {overnight ? ` (vira o dia às ${shiftPreview.rolloverHHmm})` : ''}.
             </p>
           </div>
         </section>
 
         {/* Salário Diário, Presenteísmo e Fechamento */}
-        <section className="rounded-3xl border border-slate-800 bg-[#111827] p-4 shadow-lg space-y-4">
-          <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+        <section className="rounded-xl border border-[#1F1F1F] bg-[#0A0A0A] p-4 space-y-4">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
             Salário, Presenteísmo e Folha
           </h2>
 
@@ -396,7 +391,7 @@ export function ConfiguracoesView({
             <div>
               <label
                 htmlFor="cfg-diaria"
-                className="mb-1.5 block text-xs font-bold text-slate-300"
+                className="mb-1.5 block text-xs font-medium text-[#A1A1A1]"
               >
                 Salário Diário (R$)
               </label>
@@ -408,14 +403,14 @@ export function ConfiguracoesView({
                 required
                 value={valorDiaria}
                 onChange={(e) => setValorDiaria(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-3 text-base font-extrabold text-slate-100 tabular-nums focus:border-emerald-400 focus:outline-none"
+                className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-base font-bold text-white tabular-nums focus:border-white/50 focus:outline-none"
               />
             </div>
 
             <div>
               <label
                 htmlFor="cfg-fechamento"
-                className="mb-1.5 block text-xs font-bold text-slate-300"
+                className="mb-1.5 block text-xs font-medium text-[#A1A1A1]"
               >
                 Dia Fechamento Folha
               </label>
@@ -427,18 +422,18 @@ export function ConfiguracoesView({
                 required
                 value={diaFechamentoFolha}
                 onChange={(e) => setDiaFechamentoFolha(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-3 text-base font-extrabold text-slate-100 tabular-nums focus:border-emerald-400 focus:outline-none"
+                className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-base font-bold text-white tabular-nums focus:border-white/50 focus:outline-none"
               />
             </div>
           </div>
 
           {diariaChanged && (
-            <label className="flex items-start gap-2.5 rounded-2xl border border-emerald-500/35 bg-emerald-950/25 p-3 text-xs text-emerald-100">
+            <label className="flex items-start gap-2.5 rounded-lg border border-[#2A2A2A] bg-black p-3 text-xs text-[#EDEDED]">
               <input
                 type="checkbox"
                 checked={aplicarCiclo}
                 onChange={(e) => setAplicarCiclo(e.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-emerald-500"
+                className="mt-0.5 h-4 w-4 accent-white"
               />
               <span>
                 Aplicar a nova diária de{' '}
@@ -450,13 +445,13 @@ export function ConfiguracoesView({
           )}
 
           {/* Presenteísmo Toggle + Valores */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3.5 space-y-3">
+          <div className="rounded-lg border border-[#1F1F1F] bg-black p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <p className="text-sm font-extrabold text-slate-100">
+                <p className="text-sm font-semibold text-white">
                   Bônus de Presenteísmo
                 </p>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-[#777777]">
                   Se faltar 1 dia ativo, zera o bônus de toda a semana.
                 </p>
               </div>
@@ -465,13 +460,17 @@ export function ConfiguracoesView({
                 role="switch"
                 aria-checked={presenteismoAtivo}
                 onClick={() => setPresenteismoAtivo((v) => !v)}
-                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition ${
-                  presenteismoAtivo ? 'bg-emerald-500' : 'bg-slate-700'
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition ${
+                  presenteismoAtivo
+                    ? 'border-white bg-white'
+                    : 'border-[#333333] bg-[#141414]'
                 }`}
               >
                 <span
-                  className={`inline-block h-5 w-5 transform rounded-full bg-white transition ${
-                    presenteismoAtivo ? 'translate-x-6' : 'translate-x-1'
+                  className={`inline-block h-5 w-5 transform rounded-full transition ${
+                    presenteismoAtivo
+                      ? 'translate-x-6 bg-black'
+                      : 'translate-x-1 bg-[#666666]'
                   }`}
                 />
               </button>
@@ -482,7 +481,7 @@ export function ConfiguracoesView({
                 <div>
                   <label
                     htmlFor="cfg-presenteismo"
-                    className="mb-1 block text-xs font-bold text-slate-300"
+                    className="mb-1 block text-xs font-medium text-[#A1A1A1]"
                   >
                     Valor / Dia (R$)
                   </label>
@@ -494,14 +493,14 @@ export function ConfiguracoesView({
                     required
                     value={valorPresenteismo}
                     onChange={(e) => setValorPresenteismo(e.target.value)}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm font-extrabold text-slate-100 tabular-nums focus:border-emerald-400 focus:outline-none"
+                    className="w-full rounded-lg border border-[#262626] bg-[#0A0A0A] px-3 py-2 text-sm font-bold text-white tabular-nums focus:border-white/50 focus:outline-none"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="cfg-meta"
-                    className="mb-1 block text-xs font-bold text-slate-300"
+                    className="mb-1 block text-xs font-medium text-[#A1A1A1]"
                   >
                     Meta Dias / Semana
                   </label>
@@ -513,18 +512,18 @@ export function ConfiguracoesView({
                     required
                     value={metaDiasSemana}
                     onChange={(e) => setMetaDiasSemana(e.target.value)}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm font-extrabold text-slate-100 tabular-nums focus:border-emerald-400 focus:outline-none"
+                    className="w-full rounded-lg border border-[#262626] bg-[#0A0A0A] px-3 py-2 text-sm font-bold text-white tabular-nums focus:border-white/50 focus:outline-none"
                   />
                 </div>
               </div>
             )}
           </div>
 
-          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-            <p className="font-bold">
+          <div className="rounded-lg border border-[#1F1F1F] bg-black p-3 text-xs">
+            <p className="font-semibold text-amber-400">
               Ciclo vigente com fechamento dia {closingDayNum}:
             </p>
-            <p className="mt-0.5 text-amber-300/90 tabular-nums">
+            <p className="mt-0.5 text-[#888888] tabular-nums">
               {formatDayMonthBR(previewCycle.inicio)} até{' '}
               {formatDayMonthBR(previewCycle.fim)} (etiqueta no dia{' '}
               {formatDayMonthBR(previewCycle.dataFechamento)})
@@ -534,9 +533,9 @@ export function ConfiguracoesView({
           <button
             type="submit"
             disabled={saving}
-            className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3 text-base font-black text-slate-950 shadow-lg shadow-emerald-500/20 active:scale-[0.98] disabled:opacity-50"
+            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-bold text-black hover:bg-[#E5E5E5] active:scale-[0.98] disabled:opacity-50"
           >
-            <Save className="h-5 w-5" />
+            <Save className="h-4 w-4" />
             {saving ? 'Salvando...' : 'Salvar Regras e Horário'}
           </button>
         </section>
@@ -545,12 +544,12 @@ export function ConfiguracoesView({
       {/* 3. Botões de Valor de Caminhão Personalizáveis */}
       <section
         ref={buttonsSectionRef}
-        className="rounded-3xl border border-slate-800 bg-[#111827] p-4 shadow-lg space-y-3.5"
+        className="rounded-xl border border-[#1F1F1F] bg-[#0A0A0A] p-4 space-y-3.5"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Truck className="h-4 w-4 text-sky-400" />
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+            <Truck className="h-4 w-4 text-[#888888]" />
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
               Botões de Caminhão
             </h2>
           </div>
@@ -559,19 +558,19 @@ export function ConfiguracoesView({
             type="button"
             onClick={handleRestoreDefaultButtons}
             disabled={saving}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-slate-300 active:scale-95"
+            className="inline-flex items-center gap-1 rounded-md border border-[#262626] bg-black px-2.5 py-1 text-[11px] font-medium text-[#A1A1A1] hover:text-white active:scale-95"
           >
             <RotateCcw className="h-3 w-3" />
             Padrões
           </button>
         </div>
 
-        <p className="text-xs text-slate-400">
+        <p className="text-xs text-[#777777]">
           Adicione, edite ou remova os botões de comissão conforme as condições da
           sua operação.
         </p>
 
-        <ul className="space-y-2">
+        <ul className="divide-y divide-[#1A1A1A] overflow-hidden rounded-lg border border-[#1F1F1F] bg-black">
           {botoes.map((b) => {
             const styles = getButtonColorStyle(b.cor, b.valor);
             const rangeText =
@@ -581,19 +580,19 @@ export function ConfiguracoesView({
             return (
               <li
                 key={b.id}
-                className="flex items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-900/80 p-3"
+                className="flex items-center justify-between gap-2 p-3"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
-                    className={`rounded-xl border px-2.5 py-1.5 text-sm font-black tabular-nums ${styles.badge}`}
+                    className={`rounded-md border px-2.5 py-1 text-sm font-bold tabular-nums ${styles.badge}`}
                   >
                     {formatBRL(b.valor)}
                   </span>
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-extrabold text-slate-100">
+                    <p className="truncate text-sm font-semibold text-white">
                       {b.label}
                     </p>
-                    <p className="truncate text-[11px] text-slate-400">
+                    <p className="truncate text-[11px] text-[#777777]">
                       {b.descricao ? `${b.descricao} • ` : ''}
                       {rangeText}
                     </p>
@@ -605,18 +604,18 @@ export function ConfiguracoesView({
                     type="button"
                     aria-label="Editar botão"
                     onClick={() => startEditBtn(b)}
-                    className="rounded-xl bg-slate-800 p-2 text-slate-200 active:scale-95"
+                    className="rounded-md border border-[#262626] bg-[#0A0A0A] p-2 text-[#A1A1A1] hover:text-white active:scale-95"
                   >
-                    <Edit3 className="h-4 w-4" />
+                    <Edit3 className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
                     aria-label="Remover botão"
                     disabled={saving || botoes.length <= 1}
                     onClick={() => handleDeleteButton(b.id)}
-                    className="rounded-xl bg-slate-800 p-2 text-rose-400 active:scale-95 disabled:opacity-35"
+                    className="rounded-md border border-[#262626] bg-[#0A0A0A] p-2 text-[#888888] hover:text-rose-400 active:scale-95 disabled:opacity-35"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </li>
@@ -625,14 +624,14 @@ export function ConfiguracoesView({
         </ul>
 
         {showAddForm ? (
-          <div className="rounded-2xl border border-sky-500/35 bg-slate-900/90 p-3.5 space-y-3">
-            <p className="text-xs font-extrabold uppercase tracking-wider text-sky-300">
+          <div className="rounded-lg border border-[#2A2A2A] bg-black p-3.5 space-y-3">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-white">
               {editingBtnId ? 'Editar Botão' : 'Novo Botão de Caminhão'}
             </p>
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-300">
+                <label className="mb-1 block text-[11px] font-medium text-[#A1A1A1]">
                   Valor (R$) *
                 </label>
                 <input
@@ -642,12 +641,12 @@ export function ConfiguracoesView({
                   value={btnValor}
                   onChange={(e) => setBtnValor(e.target.value)}
                   placeholder="Ex.: 15"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm font-extrabold text-slate-100 tabular-nums focus:border-emerald-400 focus:outline-none"
+                  className="w-full rounded-lg border border-[#262626] bg-[#0A0A0A] px-3 py-2 text-sm font-bold text-white tabular-nums focus:border-white/50 focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-300">
+                <label className="mb-1 block text-[11px] font-medium text-[#A1A1A1]">
                   Nome / Condição
                 </label>
                 <input
@@ -656,13 +655,13 @@ export function ConfiguracoesView({
                   value={btnLabel}
                   onChange={(e) => setBtnLabel(e.target.value)}
                   placeholder="Ex.: Carreta"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm font-bold text-slate-100 focus:border-emerald-400 focus:outline-none"
+                  className="w-full rounded-lg border border-[#262626] bg-[#0A0A0A] px-3 py-2 text-sm font-semibold text-white focus:border-white/50 focus:outline-none"
                 />
               </div>
             </div>
 
             <div>
-              <label className="mb-1 block text-[11px] font-bold text-slate-300">
+              <label className="mb-1 block text-[11px] font-medium text-[#A1A1A1]">
                 Subtítulo / Regra (opcional)
               </label>
               <input
@@ -671,13 +670,13 @@ export function ConfiguracoesView({
                 value={btnDesc}
                 onChange={(e) => setBtnDesc(e.target.value)}
                 placeholder="Ex.: ≥ 1.200 caixas ou Frigorífica"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-slate-100 focus:border-emerald-400 focus:outline-none"
+                className="w-full rounded-lg border border-[#262626] bg-[#0A0A0A] px-3 py-2 text-xs font-medium text-white focus:border-white/50 focus:outline-none"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-400">
+                <label className="mb-1 block text-[11px] font-medium text-[#777777]">
                   Caixas mín. (opcional)
                 </label>
                 <input
@@ -686,11 +685,11 @@ export function ConfiguracoesView({
                   value={btnMin}
                   onChange={(e) => setBtnMin(e.target.value)}
                   placeholder="Ex.: 1200"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-slate-100 focus:border-emerald-400 focus:outline-none"
+                  className="w-full rounded-lg border border-[#262626] bg-[#0A0A0A] px-3 py-2 text-xs font-semibold text-white focus:border-white/50 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-400">
+                <label className="mb-1 block text-[11px] font-medium text-[#777777]">
                   Caixas máx. (opcional)
                 </label>
                 <input
@@ -699,13 +698,13 @@ export function ConfiguracoesView({
                   value={btnMax}
                   onChange={(e) => setBtnMax(e.target.value)}
                   placeholder="Sem limite"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-slate-100 focus:border-emerald-400 focus:outline-none"
+                  className="w-full rounded-lg border border-[#262626] bg-[#0A0A0A] px-3 py-2 text-xs font-semibold text-white focus:border-white/50 focus:outline-none"
                 />
               </div>
             </div>
 
             <div>
-              <label className="mb-1.5 block text-[11px] font-bold text-slate-400">
+              <label className="mb-1.5 block text-[11px] font-medium text-[#777777]">
                 Cor do Botão
               </label>
               <div className="flex flex-wrap gap-2">
@@ -716,13 +715,13 @@ export function ConfiguracoesView({
                       key={c}
                       type="button"
                       onClick={() => setBtnCor(c)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold ${
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold ${
                         btnCor === c
-                          ? 'border-white bg-slate-800 text-white'
-                          : 'border-slate-700 bg-slate-950 text-slate-400'
+                          ? 'border-white bg-[#141414] text-white'
+                          : 'border-[#262626] bg-[#0A0A0A] text-[#777777]'
                       }`}
                     >
-                      <span className={`h-2.5 w-2.5 rounded-full ${s.swatch}`} />
+                      <span className={`h-2 w-2 rounded-full ${s.swatch}`} />
                       {s.name}
                     </button>
                   );
@@ -734,7 +733,7 @@ export function ConfiguracoesView({
               <button
                 type="button"
                 onClick={resetBtnEditor}
-                className="flex-1 min-h-[44px] rounded-xl border border-slate-700 bg-slate-800 text-xs font-bold text-slate-300"
+                className="flex-1 min-h-[42px] rounded-lg border border-[#262626] bg-[#0A0A0A] text-xs font-semibold text-[#A1A1A1]"
               >
                 Cancelar
               </button>
@@ -742,7 +741,7 @@ export function ConfiguracoesView({
                 type="button"
                 disabled={saving}
                 onClick={handleSaveCustomButton}
-                className="flex-1 min-h-[44px] rounded-xl bg-emerald-500 text-xs font-black text-slate-950"
+                className="flex-1 min-h-[42px] rounded-lg bg-white text-xs font-bold text-black"
               >
                 {editingBtnId ? 'Atualizar Botão' : 'Adicionar Botão'}
               </button>
@@ -755,7 +754,7 @@ export function ConfiguracoesView({
               resetBtnEditor();
               setShowAddForm(true);
             }}
-            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-sky-400/50 bg-sky-500/10 text-sm font-extrabold text-sky-300 active:scale-95"
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-dashed border-[#2E2E2E] bg-black text-xs font-semibold text-[#EDEDED] hover:border-white/40 active:scale-95"
           >
             <Plus className="h-4 w-4" />
             Adicionar Botão de Caminhão
@@ -764,11 +763,11 @@ export function ConfiguracoesView({
       </section>
 
       {/* 4. Status do MongoDB Atlas */}
-      <section className="rounded-3xl border border-slate-800 bg-[#111827] p-4 shadow-lg">
+      <section className="rounded-xl border border-[#1F1F1F] bg-[#0A0A0A] p-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Database className="h-4 w-4 text-emerald-400" />
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+            <Database className="h-4 w-4 text-[#888888]" />
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
               Banco de Dados (MongoDB)
             </h2>
           </div>
@@ -777,34 +776,34 @@ export function ConfiguracoesView({
             type="button"
             disabled={checkingHealth}
             onClick={checkHealth}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-200 active:scale-95"
+            className="inline-flex items-center gap-1 rounded-md border border-[#262626] bg-black px-2.5 py-1 text-xs font-medium text-[#EDEDED] active:scale-95"
           >
             <RefreshCw
-              className={`h-3.5 w-3.5 ${checkingHealth ? 'animate-spin' : ''}`}
+              className={`h-3 w-3 ${checkingHealth ? 'animate-spin' : ''}`}
             />
             Testar
           </button>
         </div>
 
-        <div className="mt-3 rounded-2xl border border-slate-800 bg-slate-900/75 p-3 text-xs">
-          <div className="flex items-center justify-between">
-            <span className="font-semibold text-slate-400">Estado da conexão</span>
+        <div className="mt-3 divide-y divide-[#1A1A1A] overflow-hidden rounded-lg border border-[#1F1F1F] bg-black text-xs">
+          <div className="flex items-center justify-between px-3 py-2.5">
+            <span className="text-[#777777]">Estado da conexão</span>
             <span
-              className={`font-extrabold ${
+              className={`font-semibold ${
                 health?.ok ? 'text-emerald-400' : 'text-rose-400'
               }`}
             >
               {health?.ok ? 'Conectado' : health?.dbState ?? 'Verificando...'}
             </span>
           </div>
-          <div className="mt-1.5 flex items-center justify-between">
-            <span className="font-semibold text-slate-400">Database</span>
-            <span className="font-mono text-slate-200">
+          <div className="flex items-center justify-between px-3 py-2.5">
+            <span className="text-[#777777]">Database</span>
+            <span className="font-mono text-[#EDEDED]">
               {health?.dbName ?? 'controle_diarista'}
             </span>
           </div>
           {health?.lastError && (
-            <p className="mt-2 rounded-lg bg-rose-950/60 p-2 text-rose-300">
+            <p className="bg-rose-950/30 p-2.5 text-rose-400">
               {health.lastError}
             </p>
           )}
@@ -812,16 +811,16 @@ export function ConfiguracoesView({
       </section>
 
       {/* 5. Instalação PWA */}
-      <section className="rounded-3xl border border-slate-800 bg-[#111827] p-4 shadow-lg">
+      <section className="rounded-xl border border-[#1F1F1F] bg-[#0A0A0A] p-4">
         <div className="flex items-center gap-2">
-          <Smartphone className="h-4 w-4 text-sky-400" />
-          <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+          <Smartphone className="h-4 w-4 text-[#888888]" />
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
             Instalar no Celular (PWA)
           </h2>
         </div>
 
         {isStandalone ? (
-          <div className="mt-3 flex items-center gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-950/30 p-3 text-xs font-bold text-emerald-300">
+          <div className="mt-3 flex items-center gap-2 rounded-lg border border-[#222222] bg-black p-3 text-xs font-semibold text-emerald-400">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
             App já está rodando instalado na tela inicial!
           </div>
@@ -834,18 +833,19 @@ export function ConfiguracoesView({
                 onNotify('success', 'App adicionado à tela inicial!');
               }
             }}
-            className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-sky-400/50 bg-sky-500/20 text-sm font-extrabold text-sky-200 active:scale-95"
+            className="mt-3 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-white text-sm font-bold text-black active:scale-95"
           >
             <Download className="h-4 w-4" />
             Adicionar à Tela Inicial
           </button>
         ) : (
-          <p className="mt-3 rounded-2xl border border-slate-800 bg-slate-900/75 p-3 text-xs leading-relaxed text-slate-300">
-            No <strong>Android (Chrome)</strong>, abra o menu <strong>⋮</strong> e
-            toque em <strong>Adicionar à tela inicial</strong>. No{' '}
-            <strong>iPhone (Safari)</strong>, toque em{' '}
-            <strong>Compartilhar</strong> &rarr;{' '}
-            <strong>Adicionar à Tela de Início</strong>.
+          <p className="mt-3 rounded-lg border border-[#1F1F1F] bg-black p-3 text-xs leading-relaxed text-[#888888]">
+            No <strong className="text-white">Android (Chrome)</strong>, abra o menu{' '}
+            <strong className="text-white">⋮</strong> e toque em{' '}
+            <strong className="text-white">Adicionar à tela inicial</strong>. No{' '}
+            <strong className="text-white">iPhone (Safari)</strong>, toque em{' '}
+            <strong className="text-white">Compartilhar</strong> &rarr;{' '}
+            <strong className="text-white">Adicionar à Tela de Início</strong>.
           </p>
         )}
       </section>

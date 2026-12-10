@@ -18,9 +18,9 @@ export function BottomNav({ activeTab, onChange }: BottomNavProps) {
   return (
     <nav
       aria-label="Navegação principal"
-      className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-800/90 bg-[#0D1320]/95 backdrop-blur-lg pb-safe"
+      className="fixed bottom-0 inset-x-0 z-40 border-t border-[#1F1F1F] bg-black/95 backdrop-blur-lg pb-safe"
     >
-      <div className="mx-auto grid max-w-lg grid-cols-4 px-2 pt-1.5">
+      <div className="mx-auto grid max-w-lg grid-cols-4 px-2">
         {ITEMS.map(({ id, label, Icon }) => {
           const active = activeTab === id;
           return (
@@ -28,14 +28,15 @@ export function BottomNav({ activeTab, onChange }: BottomNavProps) {
               key={id}
               type="button"
               onClick={() => onChange(id)}
-              className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 transition-colors active:scale-95 ${
-                active
-                  ? 'text-emerald-400 bg-emerald-500/10'
-                  : 'text-slate-400 hover:text-slate-200'
+              className={`relative flex min-h-[54px] flex-col items-center justify-center gap-1 px-1 py-1.5 transition-colors active:scale-95 ${
+                active ? 'text-white' : 'text-[#666666] hover:text-[#A1A1A1]'
               }`}
             >
-              <Icon className={`h-5 w-5 ${active ? 'stroke-[2.5]' : 'stroke-2'}`} />
-              <span className="text-[11px] font-bold tracking-tight">{label}</span>
+              {active && (
+                <span className="absolute top-0 h-[2px] w-10 rounded-full bg-white" />
+              )}
+              <Icon className={`h-5 w-5 ${active ? 'stroke-[2.2]' : 'stroke-[1.75]'}`} />
+              <span className="text-[11px] font-semibold tracking-tight">{label}</span>
             </button>
           );
         })}

@@ -64,16 +64,16 @@ export function AccountModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 p-0 sm:p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="Conta e Login Google"
     >
-      <div className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl border border-slate-700 bg-[#111827] p-5 pb-safe shadow-2xl space-y-4">
+      <div className="w-full max-w-lg rounded-t-2xl sm:rounded-2xl border border-[#262626] bg-[#0A0A0A] p-5 pb-safe shadow-2xl space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-5 w-5 text-emerald-400" />
-            <h2 className="text-lg font-extrabold text-slate-50">
+            <h2 className="text-base font-bold tracking-tight text-white">
               Conta & Sincronização
             </h2>
           </div>
@@ -81,34 +81,34 @@ export function AccountModal({
             type="button"
             onClick={onClose}
             aria-label="Fechar"
-            className="rounded-xl bg-slate-800 p-2 text-slate-300 hover:bg-slate-700"
+            className="rounded-lg border border-[#262626] bg-black p-2 text-[#A1A1A1] hover:text-white"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
         {auth?.authenticated && auth.user ? (
           <div className="space-y-4">
-            <div className="flex items-center gap-3.5 rounded-2xl border border-emerald-500/35 bg-emerald-950/25 p-4">
+            <div className="flex items-center gap-3.5 rounded-xl border border-[#262626] bg-black p-4">
               {auth.user.foto ? (
                 <img
                   src={auth.user.foto}
                   alt={auth.user.nome}
-                  className="h-12 w-12 rounded-full border border-emerald-400/50 object-cover"
+                  className="h-11 w-11 rounded-full border border-[#333333] object-cover"
                 />
               ) : (
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-300">
-                  <User className="h-6 w-6" />
+                <div className="flex h-11 w-11 items-center justify-center rounded-full border border-[#262626] bg-[#111111] text-white">
+                  <User className="h-5 w-5" />
                 </div>
               )}
               <div className="min-w-0 flex-1">
-                <p className="truncate text-base font-extrabold text-slate-50">
+                <p className="truncate text-sm font-bold text-white">
                   {auth.user.nome}
                 </p>
-                <p className="truncate text-xs text-slate-400">
+                <p className="truncate text-xs text-[#888888]">
                   {auth.user.email}
                 </p>
-                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                <span className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
                   <CheckCircle2 className="h-3 w-3" />
                   Conta Google conectada
                 </span>
@@ -119,7 +119,7 @@ export function AccountModal({
               type="button"
               disabled={busy}
               onClick={handleLogout}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/15 font-bold text-rose-200 active:scale-95"
+              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg border border-rose-500/40 bg-black text-sm font-semibold text-rose-400 hover:bg-rose-500/10 active:scale-95"
             >
               <LogOut className="h-4 w-4" />
               Sair da Conta Google
@@ -127,19 +127,19 @@ export function AccountModal({
           </div>
         ) : auth?.googleEnabled && auth.googleClientId ? (
           <div className="space-y-4">
-            <p className="text-sm leading-relaxed text-slate-300">
-              Entre com sua conta <strong>Google</strong> para manter seus
-              turnos, diárias e comissões vinculados ao seu perfil em qualquer
-              aparelho.
+            <p className="text-sm leading-relaxed text-[#A1A1A1]">
+              Entre com sua conta <strong className="text-white">Google</strong> para
+              manter seus turnos, diárias e comissões vinculados ao seu perfil em
+              qualquer aparelho.
             </p>
 
             {auth.hasLocalData && (
-              <label className="flex items-start gap-2.5 rounded-2xl border border-sky-500/35 bg-sky-950/25 p-3 text-xs text-sky-100">
+              <label className="flex items-start gap-2.5 rounded-xl border border-[#262626] bg-black p-3 text-xs text-[#EDEDED]">
                 <input
                   type="checkbox"
                   checked={importLocal}
                   onChange={(e) => setImportLocal(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 accent-emerald-500"
+                  className="mt-0.5 h-4 w-4 accent-white"
                 />
                 <span>
                   <strong>Migrar registros existentes</strong> — importar os
@@ -148,54 +148,62 @@ export function AccountModal({
               </label>
             )}
 
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
+            <div className="rounded-xl border border-[#262626] bg-black p-4">
               <GoogleLoginButton
                 clientId={auth.googleClientId}
                 onCredential={handleGoogleCredential}
                 disabled={busy}
               />
             </div>
+
+            {(window.location.hostname === 'localhost' ||
+              window.location.hostname === '127.0.0.1') && (
+              <p className="text-[11px] leading-relaxed text-[#777777]">
+                Testando no localhost? Confirme que{' '}
+                <code className="text-[#EDEDED]">http://localhost:3001</code> está
+                adicionado em <em>Origens JavaScript autorizadas</em> no Google Cloud
+                Console (produção Vercel já autorizada).
+              </p>
+            )}
           </div>
         ) : (
           <div className="space-y-3">
-            <div className="rounded-2xl border border-amber-500/35 bg-amber-950/25 p-3.5 text-xs text-amber-100">
-              <p className="flex items-center gap-1.5 font-extrabold text-amber-300">
+            <div className="rounded-xl border border-[#262626] bg-black p-3.5 text-xs text-[#EDEDED]">
+              <p className="flex items-center gap-1.5 font-semibold text-amber-400">
                 <KeyRound className="h-4 w-4" />
                 Modo Local Ativo (Google OAuth aguardando Client ID)
               </p>
-              <p className="mt-1 leading-relaxed text-amber-100/85">
-                Seus dados já estão sendo salvos com segurança no{' '}
-                <strong>MongoDB Atlas</strong>. Para habilitar o botão{' '}
-                <strong>Entrar com Google</strong>:
+              <p className="mt-1 leading-relaxed text-[#A1A1A1]">
+                Seus dados já estão sendo salvos no <strong className="text-white">MongoDB Atlas</strong>.
+                Para habilitar o botão <strong className="text-white">Continuar com Google</strong>:
               </p>
             </div>
 
-            <ol className="space-y-2 rounded-2xl border border-slate-800 bg-slate-900/75 p-3.5 text-xs text-slate-300">
+            <ol className="space-y-2 rounded-xl border border-[#1F1F1F] bg-black p-3.5 text-xs text-[#A1A1A1]">
               <li>
-                <strong>1.</strong> No{' '}
-                <span className="text-sky-300">Google Cloud Console</span>, crie
-                um <strong>ID do cliente OAuth 2.0 (Aplicativo da Web)</strong>.
+                <strong className="text-white">1.</strong> No{' '}
+                <span className="text-sky-400">Google Cloud Console</span>, crie
+                um <strong className="text-white">ID do cliente OAuth 2.0 (Aplicativo da Web)</strong>.
               </li>
               <li>
-                <strong>2.</strong> Em <em>Origens JavaScript autorizadas</em>,
+                <strong className="text-white">2.</strong> Em <em>Origens JavaScript autorizadas</em>,
                 adicione{' '}
-                <code className="rounded bg-slate-800 px-1.5 py-0.5 text-emerald-300">
+                <code className="rounded border border-[#262626] bg-[#111111] px-1.5 py-0.5 text-white">
                   {window.location.origin}
                 </code>
                 .
               </li>
               <li>
-                <strong>3.</strong> Cole o Client ID em{' '}
-                <code className="rounded bg-slate-800 px-1.5 py-0.5 text-emerald-300">
+                <strong className="text-white">3.</strong> Cole o Client ID em{' '}
+                <code className="rounded border border-[#262626] bg-[#111111] px-1.5 py-0.5 text-white">
                   GOOGLE_CLIENT_ID
                 </code>{' '}
-                no arquivo <code className="text-slate-200">.env</code> e reinicie
-                o servidor.
+                no arquivo <code className="text-white">.env</code> e reinicie o servidor.
               </li>
             </ol>
 
-            <div className="flex items-center gap-2 rounded-xl bg-slate-900/70 px-3 py-2 text-[11px] text-slate-400">
-              <Sparkles className="h-4 w-4 shrink-0 text-emerald-400" />
+            <div className="flex items-center gap-2 rounded-lg border border-[#1F1F1F] bg-black px-3 py-2 text-[11px] text-[#888888]">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
               Quando você ativar o login Google, seus registros locais serão
               migrados automaticamente.
             </div>
