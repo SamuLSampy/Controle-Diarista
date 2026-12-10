@@ -90,7 +90,7 @@ export function PresenteismoBanner({
       </div>
 
       {!compact && (
-        <div className="mt-3 grid grid-cols-6 gap-1.5">
+        <div className="mt-3 grid grid-cols-7 gap-1">
           {dias.map((d) => {
             const dotStyle =
               d.status === 'trabalhado'
@@ -101,7 +101,20 @@ export function PresenteismoBanner({
                   ? 'border-rose-500/40 bg-black text-rose-400'
                   : d.status === 'folga'
                     ? 'border-violet-500/40 bg-black text-violet-400'
-                    : 'border-[#1F1F1F] bg-black text-[#555555]';
+                    : d.ehFolgaFixa
+                      ? 'border-dashed border-[#2A2A2A] bg-[#050505] text-[#666666]'
+                      : 'border-[#1F1F1F] bg-black text-[#555555]';
+
+            const labelValue =
+              d.status === 'trabalhado'
+                ? 'OK'
+                : d.status === 'falta'
+                  ? 'F'
+                  : d.status === 'folga'
+                    ? 'OFF'
+                    : d.ehFolgaFixa
+                      ? 'FOLGA'
+                      : '—';
 
             return (
               <div
@@ -111,14 +124,11 @@ export function PresenteismoBanner({
                 <span className="text-[10px] font-semibold uppercase">
                   {d.diaSemanaLabel}
                 </span>
-                <span className="mt-0.5 text-[11px] font-bold">
-                  {d.status === 'trabalhado'
-                    ? 'OK'
-                    : d.status === 'falta'
-                      ? 'F'
-                      : d.status === 'folga'
-                        ? 'OFF'
-                        : '—'}
+                <span className="text-[10px] text-[#777777] tabular-nums leading-tight">
+                  {d.data.slice(8, 10)}
+                </span>
+                <span className="mt-0.5 text-[10px] font-bold">
+                  {labelValue}
                 </span>
               </div>
             );

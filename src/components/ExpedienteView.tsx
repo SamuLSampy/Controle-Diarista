@@ -16,7 +16,7 @@ import {
   Truck,
   XCircle,
 } from 'lucide-react';
-import { addDays } from '../../shared/dates';
+import { addDays, getDayOfWeekISO } from '../../shared/dates';
 import { calcularComissaoPorCaixas } from '../../shared/finance';
 import type {
   BotaoComissaoDTO,
@@ -94,7 +94,15 @@ export function ExpedienteView({
     turnoInfo,
   } = detalhe;
   const currentStatus = expediente?.status ?? null;
+  const isScheduledFolga = config.diasFolgaSemana?.includes(getDayOfWeekISO(data)) ?? false;
   const isCurrentActiveShift = data === activeShiftDate;
+  const nowHHmm = getLocalTimeHHmm();
+  const waitingShiftStart =
+    currentStatus === null &&
+    isCurrentActiveShift &&
+    turnoInfo.isOvernight &&
+    !turnoInfo.inAfterMidnightPortion &&
+    nowHHmm < config.horarioInicioExpediente;
   const shiftEndDate = turnoInfo.isOvernight ? addDays(data, 1) : data;
 
   const parsedCaixas =
@@ -116,6 +124,18 @@ export function ExpedienteView({
   };
 
   const handleSetPresenca = async (status: StatusExpediente) => {
+    if (currentStatus === status) {
+      if (caminhoes.length > 0 && status === 'trabalhado') {
+        onNotify(
+          'info',
+          'Há caminhões lançados hoje. Exclua os caminhões ou marque Falta/Folga.'
+        );
+        return;
+      }
+      await handleClearDay('Marcação do dia removida.');
+      return;
+    }
+
     if (status === 'falta' && caminhoes.length > 0 && !confirmFaltaOpen) {
       setConfirmFaltaOpen(true);
       return;
@@ -149,13 +169,13 @@ export function ExpedienteView({
     }
   };
 
-  const handleClearDay = async () => {
+  const handleClearDay = async (msg = 'Dia reativado para o expediente normal.') => {
     setSubmitting(true);
     try {
       const updated = await api.deleteExpediente(data, activeShiftDate);
       onUpdated(updated);
       triggerHaptic();
-      onNotify('info', 'Dia reativado para o expediente normal.');
+      onNotify('info', msg);
     } catch (err) {
       onNotify(
         'error',
@@ -341,7 +361,7 @@ export function ExpedienteView({
               <button
                 type="button"
                 disabled={submitting}
-                onClick={handleClearDay}
+                onClick={() => handleClearDay()}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black hover:bg-[#E5E5E5] active:scale-95"
               >
                 <Power className="h-3.5 w-3.5" />
@@ -378,7 +398,9 @@ export function ExpedienteView({
                         : 'text-[#888888]'
                     }`}
                   >
-                    Diária {formatBRL(config.valorDiaria)}
+                    {currentStatus === 'trabalhado' && caminhoes.length === 0
+                      ? 'Marcado • toque p/ limpar'
+                      : `Diária ${formatBRL(config.valorDiaria)}`}
                   </div>
                 </div>
               </button>
@@ -406,6 +428,22 @@ export function ExpedienteView({
                 </div>
               </button>
             </div>
+
+            {waitingShiftStart && !isScheduledFolga && (
+              <p className="rounded-lg border border-[#1F1F1F] bg-[#050505] px-3 py-2 text-center text-[11px] text-[#888888]">
+                Seu turno de hoje começa às{' '}
+                <strong className="text-white">{config.horarioInicioExpediente}</strong> —
+                marque <strong className="text-white">Presente</strong> quando iniciar o
+                expediente.
+              </p>
+            )}
+
+            {currentStatus === null && isScheduledFolga && (
+              <p className="rounded-lg border border-dashed border-[#2A2A2A] bg-[#050505] px-3 py-2 text-center text-[11px] text-[#888888]">
+                Hoje é seu dia de folga semanal configurado — não desconta presenteísmo
+                (marque <strong className="text-white">Presente</strong> se trabalhar extra).
+              </p>
+            )}
 
             <button
               type="button"

@@ -19,6 +19,10 @@ export function getWeekdayLabelISO(isoDay: number, short = false): string {
   return short ? SHORT_WEEKDAY_LABELS[idx] : WEEKDAY_FULL_LABELS_ISO[idx];
 }
 
+export function getShortWeekdayLabelForDate(dateStr: string): string {
+  return SHORT_WEEKDAY_LABELS[getDayOfWeekISO(dateStr) - 1];
+}
+
 export const MONTH_NAMES_PT = [
   'Janeiro',
   'Fevereiro',
@@ -372,37 +376,97 @@ export interface WeeklyPayrollCycleBounds {
 }
 
 /**
- * Calcula os limites do ciclo semanal de 7 dias que termina no dia da semana configurado
- * (`diaSemanaFechamento`: 1=Seg .. 7=Dom).
- * Ex.: fechamento Sábado (6) para Quinta 10/12 -> 06/12 (Dom) até 12/12 (Sáb).
+ * Calcula os limites do ciclo semanal de 7 dias conforme o dia de fechamento (`diaSemanaFechamento`: 1=Seg .. 7=Dom).
+ * - Turno diurno (`isOvernight = false`): último expediente é no próprio `diaSemanaFechamento`.
+ * - Turno noturno (`isOvernight = true`, ex.: 22:00 -> 06:00): o último expediente que fecha/recebe
+ *   no `diaSemanaFechamento` (ex.: Quinta) é o que começa na véspera (ex.: Quarta 22h -> Quinta 06h).
+ *   Logo, a semana operacional vai de Quinta (`inicio`) até Quarta (`fim`), e `dataFechamento` é a Quinta seguinte.
  */
 export function getWeeklyPayrollCycleBounds(
   refDateStr: string,
-  diaSemanaFechamento: number
+  diaSemanaFechamento: number,
+  isOvernight: boolean = false
 ): WeeklyPayrollCycleBounds {
-  const targetIso = Math.max(1, Math.min(7, Math.trunc(diaSemanaFechamento || 6)));
+  const closingIso = Math.max(1, Math.min(7, Math.trunc(diaSemanaFechamento || 6)));
+  const lastShiftIso = isOvernight
+    ? ((closingIso - 2 + 7) % 7) + 1
+    : closingIso;
   const isoDay = getDayOfWeekISO(refDateStr);
-  const deltaToClosing = (targetIso - isoDay + 7) % 7;
-  const fim = addDays(refDateStr, deltaToClosing);
+  const deltaToLast = (lastShiftIso - isoDay + 7) % 7;
+  const fim = addDays(refDateStr, deltaToLast);
   const inicio = addDays(fim, -6);
+  const dataFechamento = isOvernight ? addDays(fim, 1) : fim;
   return {
     inicio,
     fim,
-    dataFechamento: fim,
+    dataFechamento,
   };
 }
 
 type PayrollClosingConfig = Pick<
   ConfiguracaoDTO,
   'tipoFechamentoFolha' | 'diaFechamentoFolha' | 'diaSemanaFechamento'
->;
+> & {
+  horarioInicioExpediente?: string;
+  horarioFimExpediente?: string;
+};
+
+export type OperationalWeekConfig = Pick<
+  ConfiguracaoDTO,
+  'tipoFechamentoFolha' | 'diaSemanaFechamento'
+> & {
+  horarioInicioExpediente?: string;
+  horarioFimExpediente?: string;
+};
+
+function isConfigOvernight(config: {
+  horarioInicioExpediente?: string;
+  horarioFimExpediente?: string;
+}): boolean {
+  return Boolean(
+    config.horarioInicioExpediente &&
+      config.horarioFimExpediente &&
+      isOvernightShift(
+        config.horarioInicioExpediente,
+        config.horarioFimExpediente
+      )
+  );
+}
+
+export function getOperationalWeekStart(
+  dateStr: string,
+  config: OperationalWeekConfig
+): string {
+  if (config.tipoFechamentoFolha === 'semanal') {
+    return getWeeklyPayrollCycleBounds(
+      dateStr,
+      config.diaSemanaFechamento,
+      isConfigOvernight(config)
+    ).inicio;
+  }
+  return getWeekStart(dateStr);
+}
+
+export function getOperationalWeekBounds(
+  dateStr: string,
+  config: OperationalWeekConfig
+): { inicio: string; fim: string; datas: string[] } {
+  const inicio = getOperationalWeekStart(dateStr, config);
+  const fim = addDays(inicio, 6);
+  const datas = Array.from({ length: 7 }, (_, i) => addDays(inicio, i));
+  return { inicio, fim, datas };
+}
 
 export function getActivePayrollCycleBounds(
   refDateStr: string,
   config: PayrollClosingConfig
 ): { inicio: string; fim: string; dataFechamento: string } {
   if (config.tipoFechamentoFolha === 'semanal') {
-    return getWeeklyPayrollCycleBounds(refDateStr, config.diaSemanaFechamento);
+    return getWeeklyPayrollCycleBounds(
+      refDateStr,
+      config.diaSemanaFechamento,
+      isConfigOvernight(config)
+    );
   }
   const monthly = getPayrollCycleBounds(refDateStr, config.diaFechamentoFolha);
   return {
@@ -418,14 +482,17 @@ export function shiftActivePayrollCycle(
   delta: number
 ): { inicio: string; fim: string; dataFechamento: string } {
   if (config.tipoFechamentoFolha === 'semanal') {
+    const overnight = isConfigOvernight(config);
     const current = getWeeklyPayrollCycleBounds(
       refDateStr,
-      config.diaSemanaFechamento
+      config.diaSemanaFechamento,
+      overnight
     );
-    const shiftedClosing = addDays(current.fim, delta * 7);
+    const shiftedLastShift = addDays(current.fim, delta * 7);
     return getWeeklyPayrollCycleBounds(
-      shiftedClosing,
-      config.diaSemanaFechamento
+      shiftedLastShift,
+      config.diaSemanaFechamento,
+      overnight
     );
   }
   const shifted = shiftPayrollCycle(refDateStr, config.diaFechamentoFolha, delta);

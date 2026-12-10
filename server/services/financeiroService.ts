@@ -1,8 +1,10 @@
 import {
+  addDays,
   getBrazilTimeHHmm,
   getBrazilTodayStr,
   getOperationalShiftInfo,
-  getWeekStart,
+  getOperationalWeekBounds,
+  getOperationalWeekStart,
   isPayrollClosingDateByConfig,
 } from '../../shared/dates.js';
 import {
@@ -34,6 +36,7 @@ export function mapConfigDoc(doc: {
   presenteismoAtivo?: boolean;
   valorPresenteismo: number;
   metaDiasSemana: number;
+  diasFolgaSemana?: number[];
   tipoFechamentoFolha?: TipoFechamentoFolha;
   diaFechamentoFolha: number;
   diaSemanaFechamento?: number;
@@ -61,6 +64,16 @@ export function mapConfigDoc(doc: {
         }))
       : DEFAULT_BOTOES_COMISSAO.map((b) => ({ ...b }));
 
+  const diasFolgaSemana = Array.isArray(doc.diasFolgaSemana)
+    ? Array.from(
+        new Set(
+          doc.diasFolgaSemana
+            .map((d) => Math.trunc(Number(d)))
+            .filter((d) => Number.isFinite(d) && d >= 1 && d <= 7)
+        )
+      ).sort((a, b) => a - b)
+    : [7];
+
   return {
     nomeTurno: doc.nomeTurno ? String(doc.nomeTurno) : '',
     configuracaoInicialConcluida: Boolean(doc.configuracaoInicialConcluida),
@@ -68,6 +81,7 @@ export function mapConfigDoc(doc: {
     presenteismoAtivo: doc.presenteismoAtivo ?? true,
     valorPresenteismo: Number(doc.valorPresenteismo),
     metaDiasSemana: Number(doc.metaDiasSemana),
+    diasFolgaSemana,
     tipoFechamentoFolha:
       doc.tipoFechamentoFolha === 'semanal' ? 'semanal' : 'mensal',
     diaFechamentoFolha: Number(doc.diaFechamentoFolha),
@@ -165,7 +179,11 @@ export async function recalcularPresenteismoSemana(
   config: ConfiguracaoDTO,
   todayStr: string
 ): Promise<WeekPresenteismoDTO> {
-  const docs = await ExpedienteModel.find({ userId, semanaInicio }).lean();
+  const semanaFim = addDays(semanaInicio, 6);
+  const docs = await ExpedienteModel.find({
+    userId,
+    data: { $gte: semanaInicio, $lte: semanaFim },
+  }).lean();
   const expedientes = docs.map(mapExpedienteDoc);
   const weekEval = avaliarPresenteismoSemana(
     semanaInicio,
@@ -181,6 +199,7 @@ export async function recalcularPresenteismoSemana(
           filter: { _id: doc._id },
           update: {
             $set: {
+              semanaInicio,
               statusPresenteismoSemana: weekEval.status,
               valorPresenteismoAplicado:
                 doc.status === 'trabalhado' ? weekEval.valorPorDia : 0,
@@ -199,11 +218,46 @@ export async function recalcularTodasSemanas(
   config: ConfiguracaoDTO,
   todayStr: string
 ): Promise<void> {
-  const semanas = (await ExpedienteModel.distinct('semanaInicio', {
-    userId,
-  })) as string[];
-  for (const semanaInicio of semanas) {
-    await recalcularPresenteismoSemana(userId, semanaInicio, config, todayStr);
+  const allDocs = await ExpedienteModel.find({ userId }).lean();
+  if (allDocs.length === 0) return;
+
+  const grouped = new Map<string, typeof allDocs>();
+  for (const doc of allDocs) {
+    const wk = getOperationalWeekStart(doc.data, config);
+    const arr = grouped.get(wk);
+    if (arr) arr.push(doc);
+    else grouped.set(wk, [doc]);
+  }
+
+  const ops = [] as Parameters<typeof ExpedienteModel.bulkWrite>[0];
+
+  for (const [semanaInicio, docs] of grouped.entries()) {
+    const expedientes = docs.map(mapExpedienteDoc);
+    const weekEval = avaliarPresenteismoSemana(
+      semanaInicio,
+      expedientes,
+      config,
+      todayStr
+    );
+    for (const doc of docs) {
+      ops.push({
+        updateOne: {
+          filter: { _id: doc._id },
+          update: {
+            $set: {
+              semanaInicio,
+              statusPresenteismoSemana: weekEval.status,
+              valorPresenteismoAplicado:
+                doc.status === 'trabalhado' ? weekEval.valorPorDia : 0,
+            },
+          },
+        },
+      });
+    }
+  }
+
+  if (ops.length > 0) {
+    await ExpedienteModel.bulkWrite(ops);
   }
 }
 
@@ -214,10 +268,16 @@ export async function carregarDetalheDia(
   horaLocal?: string
 ): Promise<ExpedienteDetalheResponse> {
   const config = await getOrCreateConfiguracao(userId);
-  const semanaInicio = getWeekStart(data);
+  const { inicio: semanaInicio, fim: semanaFim } = getOperationalWeekBounds(
+    data,
+    config
+  );
 
   const [weekDocs, caminhaoDocs] = await Promise.all([
-    ExpedienteModel.find({ userId, semanaInicio }).lean(),
+    ExpedienteModel.find({
+      userId,
+      data: { $gte: semanaInicio, $lte: semanaFim },
+    }).lean(),
     CaminhaoModel.find({ userId, data })
       .sort({ registradoEm: -1, createdAt: -1 })
       .lean(),

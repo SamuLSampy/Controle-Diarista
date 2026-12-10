@@ -9,9 +9,10 @@ import {
   getBrazilTodayStr,
   getCalendarMonthBounds,
   getClosingDatesInMonth,
+  getDayOfWeekISO,
   getDaysInMonth,
   getOperationalShiftInfo,
-  getWeekStart,
+  getOperationalWeekStart,
   isPayrollClosingDateByConfig,
   isValidDateStr,
   isValidHHmm,
@@ -77,7 +78,7 @@ resumoRouter.get('/resumo', async (req, res, next) => {
         ? req.query.referencia
         : hojeData;
 
-    const currentWeekStart = getWeekStart(hojeData);
+    const currentWeekStart = getOperationalWeekStart(hojeData, config);
     const currentWeekEnd = addDays(currentWeekStart, 6);
 
     let inicio: string;
@@ -104,8 +105,8 @@ resumoRouter.get('/resumo', async (req, res, next) => {
       label = `${MONTH_NAMES_PT[month - 1]} ${year}`;
     }
 
-    const periodoWeekStart = getWeekStart(inicio);
-    const periodoWeekEnd = addDays(getWeekStart(fim), 6);
+    const periodoWeekStart = getOperationalWeekStart(inicio, config);
+    const periodoWeekEnd = addDays(getOperationalWeekStart(fim, config), 6);
 
     const minExpDate =
       periodoWeekStart < currentWeekStart ? periodoWeekStart : currentWeekStart;
@@ -218,8 +219,8 @@ resumoRouter.get('/calendario', async (req, res, next) => {
         : todayParsed.month;
 
     const { inicio, fim } = getCalendarMonthBounds(ano, mes);
-    const weekStartMin = getWeekStart(inicio);
-    const weekEndMax = addDays(getWeekStart(fim), 6);
+    const weekStartMin = getOperationalWeekStart(inicio, config);
+    const weekEndMax = addDays(getOperationalWeekStart(fim, config), 6);
 
     const [expDocs, camDocs] = await Promise.all([
       ExpedienteModel.find({
@@ -238,7 +239,7 @@ resumoRouter.get('/calendario', async (req, res, next) => {
     const expByDate = new Map(exps.map((e) => [e.data, e]));
     const expsByWeek = new Map<string, typeof exps>();
     for (const e of exps) {
-      const wk = e.semanaInicio || getWeekStart(e.data);
+      const wk = getOperationalWeekStart(e.data, config);
       const arr = expsByWeek.get(wk);
       if (arr) arr.push(e);
       else expsByWeek.set(wk, [e]);
@@ -267,6 +268,9 @@ resumoRouter.get('/calendario', async (req, res, next) => {
       camStatsByDate.set(c.data, prev);
     }
 
+    const folgasFixas = new Set(
+      (config.diasFolgaSemana ?? [7]).filter((d) => d >= 1 && d <= 7)
+    );
     const datasFechamentoNoMes = getClosingDatesInMonth(ano, mes, config);
     const dataFechamentoNoMes = datasFechamentoNoMes[0] ?? '';
     const totalDays = getDaysInMonth(ano, mes);
@@ -275,7 +279,7 @@ resumoRouter.get('/calendario', async (req, res, next) => {
     for (let day = 1; day <= totalDays; day += 1) {
       const data = formatDateStr(ano, mes, day);
       const exp = expByDate.get(data) ?? null;
-      const weekEval = getWeekEval(getWeekStart(data));
+      const weekEval = getWeekEval(getOperationalWeekStart(data, config));
       const camStat = camStatsByDate.get(data) ?? { total: 0, count: 0 };
 
       const diariaBase = exp?.status === 'trabalhado' ? Number(exp.diariaBase) : 0;
@@ -294,6 +298,7 @@ resumoRouter.get('/calendario', async (req, res, next) => {
         totalDia: diariaBase + presenteismoDia + camStat.total,
         ehHoje: data === hojeData,
         ehFechamentoFolha: isPayrollClosingDateByConfig(data, config),
+        ehFolgaFixa: folgasFixas.has(getDayOfWeekISO(data)),
       });
     }
 

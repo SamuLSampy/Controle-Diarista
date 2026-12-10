@@ -141,6 +141,21 @@ configuracoesRouter.put('/', async (req, res, next) => {
       body.metaDiasSemana !== undefined
         ? Math.trunc(Number(body.metaDiasSemana))
         : current.metaDiasSemana;
+    let diasFolgaSemana = current.diasFolgaSemana;
+    if (body.diasFolgaSemana !== undefined) {
+      if (!Array.isArray(body.diasFolgaSemana)) {
+        res.status(400).json({ error: 'diasFolgaSemana deve ser uma lista de dias (1 a 7).' });
+        return;
+      }
+      const normalized: number[] = Array.from(
+        new Set<number>(
+          (body.diasFolgaSemana as unknown[])
+            .map((d) => Math.trunc(Number(d)))
+            .filter((d) => Number.isFinite(d) && d >= 1 && d <= 7)
+        )
+      ).sort((a, b) => a - b);
+      diasFolgaSemana = normalized;
+    }
     const tipoFechamentoFolha: TipoFechamentoFolha =
       body.tipoFechamentoFolha !== undefined
         ? body.tipoFechamentoFolha
@@ -232,6 +247,7 @@ configuracoesRouter.put('/', async (req, res, next) => {
           presenteismoAtivo,
           valorPresenteismo,
           metaDiasSemana,
+          diasFolgaSemana,
           tipoFechamentoFolha,
           diaFechamentoFolha,
           diaSemanaFechamento,

@@ -65,7 +65,18 @@ export function OnboardingSetup({
   const [diaSemanaFechamento, setDiaSemanaFechamento] = useState(
     initialConfig.diaSemanaFechamento || 6
   );
+  const [diasFolgaSemana, setDiasFolgaSemana] = useState<number[]>(
+    initialConfig.diasFolgaSemana ?? [7]
+  );
   const [saving, setSaving] = useState(false);
+
+  const toggleFolga = (iso: number) => {
+    setDiasFolgaSemana((prev) =>
+      prev.includes(iso)
+        ? prev.filter((d) => d !== iso)
+        : [...prev, iso].sort((a, b) => a - b)
+    );
+  };
 
   const analise = analisarTurno(horarioInicio, horarioFim);
   const canSubmit = nomeTurno.trim().length > 0 && analise.valido && !saving;
@@ -73,7 +84,16 @@ export function OnboardingSetup({
     tipoFechamentoFolha: tipoFechamento,
     diaFechamentoFolha: Math.max(1, Math.min(31, Math.trunc(Number(diaFechamentoFolha) || 20))),
     diaSemanaFechamento,
+    horarioInicioExpediente: horarioInicio,
+    horarioFimExpediente: horarioFim,
   });
+  const overnight = analise.valido && analise.isOvernight;
+  const startDayPreview = overnight
+    ? diaSemanaFechamento
+    : (diaSemanaFechamento % 7) + 1;
+  const lastShiftDayPreview = overnight
+    ? ((diaSemanaFechamento - 2 + 7) % 7) + 1
+    : diaSemanaFechamento;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,6 +113,8 @@ export function OnboardingSetup({
           Math.min(31, Math.trunc(Number(diaFechamentoFolha) || 20))
         ),
         diaSemanaFechamento,
+        diasFolgaSemana,
+        metaDiasSemana: Math.max(1, 7 - diasFolgaSemana.length),
         configuracaoInicialConcluida: true,
       });
       onNotify('success', 'Expediente configurado! Bom trabalho.');
@@ -424,16 +446,67 @@ export function OnboardingSetup({
               </div>
             )}
 
-            <p className="rounded-lg border border-[#1F1F1F] bg-black px-3 py-2 text-[11px] text-[#888888] tabular-nums">
-              <span className="font-semibold text-amber-400">
-                {tipoFechamento === 'semanal'
-                  ? `Fecha toda ${getWeekdayLabelISO(diaSemanaFechamento)}`
-                  : `Fecha todo dia ${Math.max(1, Math.min(31, Math.trunc(Number(diaFechamentoFolha) || 20)))}`}
-                :
-              </span>{' '}
-              ciclo atual de <strong className="text-white">{formatDayMonthBR(previewCycle.inicio)}</strong> até{' '}
-              <strong className="text-white">{formatDayMonthBR(previewCycle.fim)}</strong>
-            </p>
+            <div className="rounded-lg border border-[#1F1F1F] bg-black px-3 py-2 text-[11px] text-[#888888] tabular-nums space-y-1">
+              <p>
+                <span className="font-semibold text-amber-400">
+                  {tipoFechamento === 'semanal'
+                    ? `Semana operacional: ${getWeekdayLabelISO(
+                        startDayPreview,
+                        true
+                      )} a ${getWeekdayLabelISO(lastShiftDayPreview, true)}${
+                        overnight ? ` • Fecha na ${getWeekdayLabelISO(diaSemanaFechamento, true)}` : ''
+                      }`
+                    : `Fecha todo dia ${Math.max(1, Math.min(31, Math.trunc(Number(diaFechamentoFolha) || 20)))}`}
+                  :
+                </span>{' '}
+                ciclo atual de <strong className="text-white">{formatDayMonthBR(previewCycle.inicio)}</strong> até{' '}
+                <strong className="text-white">{formatDayMonthBR(previewCycle.fim)}</strong>
+              </p>
+              {overnight && tipoFechamento === 'semanal' && (
+                <p className="text-[10px] text-[#777777]">
+                  Último turno incluído: {getWeekdayLabelISO(lastShiftDayPreview, true)} ({horarioInicio}) →{' '}
+                  {getWeekdayLabelISO(diaSemanaFechamento, true)} ({horarioFim}).
+                </p>
+              )}
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="text-[11px] font-medium text-[#A1A1A1]">
+                  Dia(s) da sua Folga Semanal
+                </label>
+                <span className="text-[10px] text-[#777777]">
+                  Meta: {Math.max(0, 7 - diasFolgaSemana.length)} dias/sem
+                </span>
+              </div>
+              <div className="grid grid-cols-7 gap-1">
+                {SHORT_WEEKDAY_LABELS.map((lbl, idx) => {
+                  const iso = idx + 1;
+                  const active = diasFolgaSemana.includes(iso);
+                  return (
+                    <button
+                      key={`folga-${lbl}`}
+                      type="button"
+                      onClick={() => toggleFolga(iso)}
+                      className={`rounded-lg border py-2 text-[11px] font-semibold transition ${
+                        active
+                          ? 'border-violet-400/70 bg-[#120D1C] text-violet-200'
+                          : 'border-[#242424] bg-black text-[#777777] hover:text-white'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1 text-[10px] text-[#666666]">
+                {diasFolgaSemana.length === 0
+                  ? 'Nenhuma folga fixa (7 dias ativos).'
+                  : `Folga fixa: ${diasFolgaSemana
+                      .map((d) => getWeekdayLabelISO(d, true))
+                      .join(', ')} — não desconta presenteísmo.`}
+              </p>
+            </div>
           </section>
 
           <button

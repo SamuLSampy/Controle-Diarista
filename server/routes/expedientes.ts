@@ -3,7 +3,7 @@ import {
   getBrazilTimeHHmm,
   getBrazilTodayStr,
   getOperationalShiftInfo,
-  getWeekStart,
+  getOperationalWeekStart,
   isValidDateStr,
   isValidHHmm,
 } from '../../shared/dates.js';
@@ -93,7 +93,7 @@ expedientesRouter.put('/:data', async (req, res, next) => {
     const config = await getOrCreateConfiguracao(userId);
     const hoje = resolveHoje(req.query.hoje ?? body.hoje);
     const horaLocal = resolveHora(req.query.horaLocal ?? body.horaLocal);
-    const semanaInicio = getWeekStart(data);
+    const semanaInicio = getOperationalWeekStart(data, config);
 
     const existing = await ExpedienteModel.findOne({ userId, data }).lean();
     let diariaBase = existing ? Number(existing.diariaBase) : config.valorDiaria;
@@ -151,7 +151,7 @@ expedientesRouter.delete('/:data', async (req, res, next) => {
     const config = await getOrCreateConfiguracao(userId);
     const hoje = resolveHoje(req.query.hoje);
     const horaLocal = resolveHora(req.query.horaLocal);
-    const semanaInicio = getWeekStart(data);
+    const semanaInicio = getOperationalWeekStart(data, config);
 
     await ExpedienteModel.deleteOne({ userId, data });
     await recalcularPresenteismoSemana(userId, semanaInicio, config, hoje);

@@ -1,10 +1,10 @@
 import {
-  SHORT_WEEKDAY_LABELS,
   addDays,
   formatShortDateBR,
+  getDayOfWeekISO,
   getFullWeekDates,
-  getOperationalWeekDates,
-  getWeekStart,
+  getOperationalWeekStart,
+  getShortWeekdayLabelForDate,
 } from './dates.js';
 import type {
   BotaoComissaoDTO,
@@ -49,6 +49,7 @@ export const DEFAULT_CONFIG: ConfiguracaoDTO = {
   presenteismoAtivo: true,
   valorPresenteismo: 10,
   metaDiasSemana: 6,
+  diasFolgaSemana: [7], // Domingo por padrão
   tipoFechamentoFolha: 'mensal',
   diaFechamentoFolha: 20,
   diaSemanaFechamento: 6,
@@ -81,7 +82,6 @@ export function calcularComissaoPorCaixas(
     return { valor: matches[0].valor, botao: matches[0] };
   }
 
-  // Fallback clássico se nenhum botão tiver faixa correspondente
   const fallbackValor = q < 800 ? 5 : 10;
   const matchedByValue =
     botoes.find((b) => Number(b.valor) === fallbackValor) ?? null;
@@ -112,75 +112,79 @@ export function agruparComissoesPorValor(
 }
 
 /**
- * Avalia a regra de presenteísmo semanal (padrão: 6 dias, Segunda a Sábado):
- * - Se `presenteismoAtivo === false` -> status 'desativado', valor 0.
- * - Dias desativados/folga (`status === 'folga'`, ex.: feriado/Natal) reduzem a meta efetiva
- *   da semana (`metaEfetiva = max(0, metaDias - diasDesativados)`) sem zerar o presenteísmo!
- * - Qualquer falta (`status === 'falta'`) na semana -> ZERA o presenteísmo em TODOS os dias da semana.
- * - Semana fechada (hoje > sábado) com dias trabalhados < metaEfetiva -> ZERA tudo.
- * - Meta efetiva atingida (sem faltas e trabalhados >= metaEfetiva) -> ATIVO.
- * - Semana aberta, 0 faltas e trabalhados < metaEfetiva -> EM ANDAMENTO.
+ * Avalia a regra de presenteísmo semanal ao longo da janela de 7 dias iniciada em `weekStart`
+ * (ex.: Seg–Dom no modo mensal, ou Qui–Qua quando o fechamento semanal é Quarta-feira),
+ * respeitando os dias de folga semanal configurados (`diasFolgaSemana`).
  */
 export function avaliarPresenteismoSemana(
   weekStart: string,
   expedientesDaSemana: Pick<ExpedienteDTO, 'data' | 'status'>[],
   config: Pick<
     ConfiguracaoDTO,
-    'presenteismoAtivo' | 'valorPresenteismo' | 'metaDiasSemana'
+    'presenteismoAtivo' | 'valorPresenteismo' | 'metaDiasSemana' | 'diasFolgaSemana'
   >,
   todayStr: string
 ): WeekPresenteismoDTO {
-  const metaDias = Math.max(1, Math.min(7, Math.trunc(config.metaDiasSemana || 6)));
-  const weekSaturday = addDays(weekStart, 5);
-  const semanaFechada = todayStr > weekSaturday;
+  const allDates = getFullWeekDates(weekStart); // [D+0 .. D+6]
+  const weekEnd = allDates[6];
+
+  const folgasFixas = new Set(
+    (config.diasFolgaSemana ?? [7]).filter((d) => d >= 1 && d <= 7)
+  );
+
+  // Último dia útil da janela de 7 dias para definir se a semana já fechou
+  let ultimoDiaUtil = weekEnd;
+  for (let i = allDates.length - 1; i >= 0; i -= 1) {
+    if (!folgasFixas.has(getDayOfWeekISO(allDates[i]))) {
+      ultimoDiaUtil = allDates[i];
+      break;
+    }
+  }
+  const semanaFechada = todayStr > ultimoDiaUtil;
 
   const byDate = new Map<string, StatusExpediente>();
   for (const exp of expedientesDaSemana) {
     byDate.set(exp.data, exp.status);
   }
 
-  const operationalDates = getOperationalWeekDates(weekStart);
-  const allDates = getFullWeekDates(weekStart);
-
   let diasFalta = 0;
-  for (const d of allDates) {
-    if (byDate.get(d) === 'falta') {
-      diasFalta += 1;
-    }
-  }
-
   let diasTrabalhados = 0;
   let diasDesativados = 0;
-  for (const d of operationalDates) {
-    const st = byDate.get(d);
-    if (st === 'trabalhado') {
-      diasTrabalhados += 1;
-    } else if (st === 'folga') {
-      diasDesativados += 1;
-    }
-  }
 
-  const metaEfetiva = Math.max(0, metaDias - diasDesativados);
+  const dias: DiaSemanaInfo[] = allDates.map((d) => {
+    const st = byDate.get(d) ?? null;
+    const ehFolgaFixa = folgasFixas.has(getDayOfWeekISO(d));
 
-  const sundayDate = allDates[6];
-  if (byDate.get(sundayDate) === 'trabalhado' && diasTrabalhados < metaEfetiva) {
-    diasTrabalhados += 1;
-  }
+    if (st === 'falta') diasFalta += 1;
+    else if (st === 'trabalhado') diasTrabalhados += 1;
+    else if (st === 'folga' && !ehFolgaFixa) diasDesativados += 1;
 
-  const dias: DiaSemanaInfo[] = operationalDates.map((d, idx) => ({
-    data: d,
-    diaSemanaLabel: SHORT_WEEKDAY_LABELS[idx],
-    status: byDate.get(d) ?? null,
-  }));
+    return {
+      data: d,
+      diaSemanaLabel: getShortWeekdayLabelForDate(d),
+      status: st,
+      ehFolgaFixa,
+    };
+  });
+
+  const diasUteisFixos = Math.max(0, 7 - folgasFixas.size);
+  const metaBase =
+    diasUteisFixos === 0
+      ? 0
+      : Math.min(
+          diasUteisFixos,
+          Math.max(1, Math.min(7, Math.trunc(config.metaDiasSemana || diasUteisFixos)))
+        );
+  const metaEfetiva = Math.max(0, metaBase - diasDesativados);
 
   if (config.presenteismoAtivo === false) {
     return {
       semanaInicio: weekStart,
-      semanaFimOperacional: weekSaturday,
+      semanaFimOperacional: weekEnd,
       diasTrabalhados,
       diasFalta,
       diasDesativados,
-      metaDias,
+      metaDias: metaBase,
       metaEfetiva,
       semanaFechada,
       status: 'desativado',
@@ -196,11 +200,11 @@ export function avaliarPresenteismoSemana(
   if (diasFalta > 0) {
     return {
       semanaInicio: weekStart,
-      semanaFimOperacional: weekSaturday,
+      semanaFimOperacional: weekEnd,
       diasTrabalhados,
       diasFalta,
       diasDesativados,
-      metaDias,
+      metaDias: metaBase,
       metaEfetiva,
       semanaFechada,
       status: 'perdido',
@@ -216,11 +220,11 @@ export function avaliarPresenteismoSemana(
   if (metaEfetiva === 0) {
     return {
       semanaInicio: weekStart,
-      semanaFimOperacional: weekSaturday,
+      semanaFimOperacional: weekEnd,
       diasTrabalhados,
       diasFalta,
       diasDesativados,
-      metaDias,
+      metaDias: metaBase,
       metaEfetiva,
       semanaFechada,
       status: 'desativado',
@@ -242,11 +246,11 @@ export function avaliarPresenteismoSemana(
         : '';
     return {
       semanaInicio: weekStart,
-      semanaFimOperacional: weekSaturday,
+      semanaFimOperacional: weekEnd,
       diasTrabalhados,
       diasFalta,
       diasDesativados,
-      metaDias,
+      metaDias: metaBase,
       metaEfetiva,
       semanaFechada,
       status: 'ativo',
@@ -262,11 +266,11 @@ export function avaliarPresenteismoSemana(
   if (semanaFechada) {
     return {
       semanaInicio: weekStart,
-      semanaFimOperacional: weekSaturday,
+      semanaFimOperacional: weekEnd,
       diasTrabalhados,
       diasFalta,
       diasDesativados,
-      metaDias,
+      metaDias: metaBase,
       metaEfetiva,
       semanaFechada,
       status: 'perdido',
@@ -286,11 +290,11 @@ export function avaliarPresenteismoSemana(
       : '';
   return {
     semanaInicio: weekStart,
-    semanaFimOperacional: weekSaturday,
+    semanaFimOperacional: weekEnd,
     diasTrabalhados,
     diasFalta,
     diasDesativados,
-    metaDias,
+    metaDias: metaBase,
     metaEfetiva,
     semanaFechada,
     status: 'em_andamento',
@@ -365,7 +369,7 @@ export function calcularResumoSemana(
 
   return {
     semanaInicio: weekStart,
-    semanaFimOperacional: presenteismo.semanaFimOperacional,
+    semanaFimOperacional: addDays(weekStart, 6),
     presenteismo,
     totalDiarias,
     totalComissoes,
@@ -393,7 +397,7 @@ export function calcularResumoPeriodo(
 
   const byWeek = new Map<string, ExpedienteDTO[]>();
   for (const exp of allExpedientesCoveringFullWeeks) {
-    const wk = exp.semanaInicio || getWeekStart(exp.data);
+    const wk = getOperationalWeekStart(exp.data, config);
     const list = byWeek.get(wk);
     if (list) list.push(exp);
     else byWeek.set(wk, [exp]);
@@ -428,7 +432,7 @@ export function calcularResumoPeriodo(
     if (exp.status === 'trabalhado') {
       diasTrabalhados += 1;
       totalDiarias += Number(exp.diariaBase);
-      const wk = exp.semanaInicio || getWeekStart(exp.data);
+      const wk = getOperationalWeekStart(exp.data, config);
       const weekEval = weekEvals.get(wk);
       const bonusDia = weekEval ? weekEval.valorPorDia : 0;
       totalPresenteismo += bonusDia;

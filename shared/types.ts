@@ -35,6 +35,7 @@ export interface ConfiguracaoDTO {
   presenteismoAtivo: boolean;
   valorPresenteismo: number;
   metaDiasSemana: number;
+  diasFolgaSemana: number[]; // 1=Seg .. 7=Dom (padrão [7])
   tipoFechamentoFolha: TipoFechamentoFolha;
   diaFechamentoFolha: number;
   diaSemanaFechamento: number; // 1=Seg .. 7=Dom
@@ -88,6 +89,7 @@ export interface DiaSemanaInfo {
   data: string;
   diaSemanaLabel: string; // Seg, Ter, ...
   status: StatusExpediente | null;
+  ehFolgaFixa: boolean;
 }
 
 export interface WeekPresenteismoDTO {
@@ -194,6 +196,7 @@ export interface CalendarioDiaDTO {
   totalDia: number;
   ehHoje: boolean;
   ehFechamentoFolha: boolean;
+  ehFolgaFixa: boolean;
 }
 
 export interface CalendarioMesResponse {

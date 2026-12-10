@@ -5,7 +5,7 @@ import {
   getBrazilTimeHHmm,
   getBrazilTodayStr,
   getOperationalShiftInfo,
-  getWeekStart,
+  getOperationalWeekStart,
   isValidDateStr,
   isValidHHmm,
 } from '../../shared/dates.js';
@@ -111,7 +111,7 @@ caminhoesRouter.post('/', async (req, res, next) => {
     const identificacao =
       typeof body.identificacao === 'string' ? body.identificacao.trim() : '';
 
-    const semanaInicio = getWeekStart(data);
+    const semanaInicio = getOperationalWeekStart(data, config);
 
     // Garante expediente marcado como trabalhado se ainda não existir
     let expediente = await ExpedienteModel.findOne({ userId, data });

@@ -62,7 +62,7 @@ export function ResumoView({
     if (!resumo) return;
     if (modo === 'folha') {
       const shifted = shiftActivePayrollCycle(referencia, resumo.config, delta);
-      setReferencia(shifted.dataFechamento);
+      setReferencia(shifted.fim);
     } else {
       const { year, month } = parseDateStr(referencia);
       const next = shiftYearMonth(year, month, delta);

@@ -6,6 +6,7 @@ import {
   getCalendarMonthBounds,
   getClosingDatesInMonth,
   getOperationalShiftInfo,
+  getOperationalWeekBounds,
   getPayrollCycleBounds,
   getWeekStart,
   getWeeklyPayrollCycleBounds,
@@ -312,6 +313,154 @@ test('fechamento semanal: limites, navegação e marcação no calendário', () 
   ]);
   assert.equal(isPayrollClosingDateByConfig('2026-12-12', cfgSemanal), true);
   assert.equal(isPayrollClosingDateByConfig('2026-12-11', cfgSemanal), false);
+});
+
+test('semana operacional dinâmica (Quinta a Quarta com Domingo trabalhado e folga no Sábado)', () => {
+  const cfgQuiQua = {
+    tipoFechamentoFolha: 'semanal' as const,
+    diaSemanaFechamento: 3, // Quarta-feira
+  };
+
+  // Quinta 2026-12-10 inicia a semana 10/12 (Qui) a 16/12 (Qua)
+  const b1 = getOperationalWeekBounds('2026-12-10', cfgQuiQua);
+  assert.equal(b1.inicio, '2026-12-10');
+  assert.equal(b1.fim, '2026-12-16');
+
+  // Quarta 2026-12-09 fecha a semana 03/12 (Qui) a 09/12 (Qua)
+  const b2 = getOperationalWeekBounds('2026-12-09', cfgQuiQua);
+  assert.equal(b2.inicio, '2026-12-03');
+  assert.equal(b2.fim, '2026-12-09');
+
+  // Trabalhando Qui, Sex, Dom, Seg, Ter, Qua (6 dias) com Sábado (6) de folga fixa
+  const cfgFolgaSab = {
+    ...DEFAULT_CONFIG,
+    ...cfgQuiQua,
+    diasFolgaSemana: [6], // Sábado
+    metaDiasSemana: 6,
+  };
+
+  const exps6Dias = [
+    makeExpediente('2026-12-10', 'trabalhado'), // Qui
+    makeExpediente('2026-12-11', 'trabalhado'), // Sex
+    makeExpediente('2026-12-13', 'trabalhado'), // Dom (trabalhado!)
+    makeExpediente('2026-12-14', 'trabalhado'), // Seg
+    makeExpediente('2026-12-15', 'trabalhado'), // Ter
+    makeExpediente('2026-12-16', 'trabalhado'), // Qua
+  ];
+
+  const eval6 = avaliarPresenteismoSemana(
+    '2026-12-10',
+    exps6Dias,
+    cfgFolgaSab,
+    '2026-12-17'
+  );
+  assert.equal(eval6.status, 'ativo');
+  assert.equal(eval6.valorTotal, 60);
+  assert.deepEqual(
+    eval6.dias.map((d) => d.diaSemanaLabel),
+    ['Qui', 'Sex', 'Sáb', 'Dom', 'Seg', 'Ter', 'Qua']
+  );
+  assert.equal(eval6.dias[2].ehFolgaFixa, true); // Sábado
+  assert.equal(eval6.dias[3].status, 'trabalhado'); // Domingo
+
+  // Feriado manual na Sexta (11/12 = 'folga'), 5 dias trabalhados -> ativo (+50)
+  const expsFeriado = [
+    makeExpediente('2026-12-10', 'trabalhado'),
+    makeExpediente('2026-12-11', 'folga'),
+    makeExpediente('2026-12-13', 'trabalhado'),
+    makeExpediente('2026-12-14', 'trabalhado'),
+    makeExpediente('2026-12-15', 'trabalhado'),
+    makeExpediente('2026-12-16', 'trabalhado'),
+  ];
+  const evalFeriado = avaliarPresenteismoSemana(
+    '2026-12-10',
+    expsFeriado,
+    cfgFolgaSab,
+    '2026-12-17'
+  );
+  assert.equal(evalFeriado.status, 'ativo');
+  assert.equal(evalFeriado.metaEfetiva, 5);
+  assert.equal(evalFeriado.valorTotal, 50);
+
+  // Falta no Domingo -> perdido (0)
+  const expsFaltaDom = [
+    makeExpediente('2026-12-10', 'trabalhado'),
+    makeExpediente('2026-12-11', 'trabalhado'),
+    makeExpediente('2026-12-13', 'falta'),
+    makeExpediente('2026-12-14', 'trabalhado'),
+    makeExpediente('2026-12-15', 'trabalhado'),
+    makeExpediente('2026-12-16', 'trabalhado'),
+  ];
+  const evalFaltaDom = avaliarPresenteismoSemana(
+    '2026-12-10',
+    expsFaltaDom,
+    cfgFolgaSab,
+    '2026-12-17'
+  );
+  assert.equal(evalFaltaDom.status, 'perdido');
+  assert.equal(evalFaltaDom.valorTotal, 0);
+});
+
+test('turno noturno 22:00-06:00 com fechamento semanal na Quinta: semana Qui a Qua', () => {
+  const cfgNoturnoQui = {
+    tipoFechamentoFolha: 'semanal' as const,
+    diaSemanaFechamento: 4, // Quinta-feira
+    diaFechamentoFolha: 20,
+    horarioInicioExpediente: '22:00',
+    horarioFimExpediente: '06:00',
+  };
+
+  // Na madrugada de Quinta 10/12 às 05:30, o turno operacional ainda é Quarta 09/12
+  const turnoMadrugada = getOperationalShiftInfo(
+    '2026-12-10',
+    '05:30',
+    '22:00',
+    '06:00'
+  );
+  assert.equal(turnoMadrugada.operationalDate, '2026-12-09');
+
+  const semanaAnterior = getOperationalWeekBounds(
+    turnoMadrugada.operationalDate,
+    cfgNoturnoQui
+  );
+  assert.equal(semanaAnterior.inicio, '2026-12-03'); // Qui passada
+  assert.equal(semanaAnterior.fim, '2026-12-09'); // Qua (último turno antes do pagamento)
+
+  const cicloAnterior = shiftActivePayrollCycle('2026-12-09', cfgNoturnoQui, 0);
+  assert.equal(cicloAnterior.inicio, '2026-12-03');
+  assert.equal(cicloAnterior.fim, '2026-12-09');
+  assert.equal(cicloAnterior.dataFechamento, '2026-12-10'); // Paga Quinta 10/12
+
+  // Na Quinta 10/12 após a virada (13:48 ou 22:00), já está na NOVA semana: Qui 10/12 a Qua 16/12!
+  const turnoQuintaNoite = getOperationalShiftInfo(
+    '2026-12-10',
+    '22:00',
+    '22:00',
+    '06:00'
+  );
+  assert.equal(turnoQuintaNoite.operationalDate, '2026-12-10');
+
+  const semanaNova = getOperationalWeekBounds(
+    turnoQuintaNoite.operationalDate,
+    cfgNoturnoQui
+  );
+  assert.equal(semanaNova.inicio, '2026-12-10');
+  assert.equal(semanaNova.fim, '2026-12-16');
+
+  const cicloNovo = shiftActivePayrollCycle('2026-12-10', cfgNoturnoQui, 0);
+  assert.equal(cicloNovo.inicio, '2026-12-10');
+  assert.equal(cicloNovo.fim, '2026-12-16');
+  assert.equal(cicloNovo.dataFechamento, '2026-12-17'); // Paga Quinta 17/12
+
+  // Voltando 1 ciclo a partir de 2026-12-10 e depois mais 1 a partir de shifted.fim
+  const prev1 = shiftActivePayrollCycle('2026-12-10', cfgNoturnoQui, -1);
+  assert.equal(prev1.inicio, '2026-12-03');
+  assert.equal(prev1.fim, '2026-12-09');
+  assert.equal(prev1.dataFechamento, '2026-12-10');
+
+  const prev2 = shiftActivePayrollCycle(prev1.fim, cfgNoturnoQui, -1);
+  assert.equal(prev2.inicio, '2026-11-26');
+  assert.equal(prev2.fim, '2026-12-02');
 });
 
 test('calcularResumoPeriodo conta dias desativados sem contar como falta e soma só dias do ciclo', () => {

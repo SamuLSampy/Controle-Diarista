@@ -430,6 +430,10 @@ export function HistoricoView({
                       <span className="text-[10px] font-semibold text-emerald-400">
                         OK
                       </span>
+                    ) : dia.ehFolgaFixa ? (
+                      <span className="text-[9px] font-semibold text-[#666666]">
+                        FOLGA
+                      </span>
                     ) : (
                       <span className="text-[10px] text-[#444444]">—</span>
                     )}

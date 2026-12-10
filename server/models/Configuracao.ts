@@ -11,6 +11,7 @@ export interface ConfiguracaoDoc {
   presenteismoAtivo: boolean;
   valorPresenteismo: number;
   metaDiasSemana: number;
+  diasFolgaSemana: number[];
   tipoFechamentoFolha: TipoFechamentoFolha;
   diaFechamentoFolha: number;
   diaSemanaFechamento: number;
@@ -48,6 +49,7 @@ const ConfiguracaoSchema = new Schema<ConfiguracaoDoc>(
     presenteismoAtivo: { type: Boolean, required: true, default: true },
     valorPresenteismo: { type: Number, required: true, default: 10, min: 0 },
     metaDiasSemana: { type: Number, required: true, default: 6, min: 1, max: 7 },
+    diasFolgaSemana: { type: [Number], default: () => [7] },
     tipoFechamentoFolha: {
       type: String,
       enum: ['mensal', 'semanal'],
