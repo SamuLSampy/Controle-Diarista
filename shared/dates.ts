@@ -1,4 +1,4 @@
-import type { TurnoInfoDTO } from './types.js';
+import type { AnaliseTurnoDTO, TurnoInfoDTO } from './types.js';
 
 const BRAZIL_TZ = 'America/Sao_Paulo';
 
@@ -105,6 +105,58 @@ export function getBrazilTimeHHmm(now: Date = new Date()): string {
 export function isOvernightShift(inicioHHmm: string, fimHHmm: string): boolean {
   if (!isValidHHmm(inicioHHmm) || !isValidHHmm(fimHHmm)) return false;
   return parseHHmmToMinutes(inicioHHmm) > parseHHmmToMinutes(fimHHmm);
+}
+
+/**
+ * Analisa automaticamente se um turno cobre 1 dia ou 2 dias (vira a meia-noite)
+ * e calcula sua duração e horário de virada.
+ */
+export function analisarTurno(inicioHHmm: string, fimHHmm: string): AnaliseTurnoDTO {
+  if (!isValidHHmm(inicioHHmm) || !isValidHHmm(fimHHmm)) {
+    return {
+      valido: false,
+      isOvernight: false,
+      diasCobertos: 1,
+      duracaoMinutos: 0,
+      duracaoFormatada: '',
+      rolloverHHmm: '00:00',
+      erro: 'Informe os horários de entrada e saída.',
+    };
+  }
+
+  const startMin = parseHHmmToMinutes(inicioHHmm);
+  const endMin = parseHHmmToMinutes(fimHHmm);
+
+  if (startMin === endMin) {
+    return {
+      valido: false,
+      isOvernight: false,
+      diasCobertos: 1,
+      duracaoMinutos: 0,
+      duracaoFormatada: '',
+      rolloverHHmm: '00:00',
+      erro: 'O horário de entrada e saída não podem ser iguais.',
+    };
+  }
+
+  const isOvernight = startMin > endMin;
+  const diasCobertos = isOvernight ? 2 : 1;
+  const duracaoMinutos = isOvernight ? 1440 - startMin + endMin : endMin - startMin;
+  const horas = Math.floor(duracaoMinutos / 60);
+  const mins = duracaoMinutos % 60;
+  const duracaoFormatada = mins === 0 ? `${horas}h` : `${horas}h ${mins}min`;
+  const rolloverHHmm = isOvernight
+    ? minutesToHHmm(getShiftRolloverMinutes(inicioHHmm, fimHHmm))
+    : '00:00';
+
+  return {
+    valido: true,
+    isOvernight,
+    diasCobertos,
+    duracaoMinutos,
+    duracaoFormatada,
+    rolloverHHmm,
+  };
 }
 
 /**

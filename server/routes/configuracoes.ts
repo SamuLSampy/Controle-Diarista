@@ -115,6 +115,14 @@ configuracoesRouter.put('/', async (req, res, next) => {
     const current = await getOrCreateConfiguracao(userId);
 
     const body = req.body ?? {};
+    const nomeTurno =
+      body.nomeTurno !== undefined
+        ? String(body.nomeTurno).trim().slice(0, 50)
+        : current.nomeTurno;
+    const configuracaoInicialConcluida =
+      body.configuracaoInicialConcluida !== undefined
+        ? Boolean(body.configuracaoInicialConcluida)
+        : true;
     const valorDiaria =
       body.valorDiaria !== undefined ? Number(body.valorDiaria) : current.valorDiaria;
     const presenteismoAtivo =
@@ -166,6 +174,10 @@ configuracoesRouter.put('/', async (req, res, next) => {
       res.status(400).json({ error: 'Horário de início/fim do expediente inválido (use HH:mm).' });
       return;
     }
+    if (horarioInicioExpediente === horarioFimExpediente) {
+      res.status(400).json({ error: 'O horário de entrada e saída não podem ser iguais.' });
+      return;
+    }
 
     let botoesComissao = current.botoesComissao;
     if (body.botoesComissao !== undefined) {
@@ -183,6 +195,8 @@ configuracoesRouter.put('/', async (req, res, next) => {
         $set: {
           userId,
           key: 'default',
+          nomeTurno,
+          configuracaoInicialConcluida,
           valorDiaria,
           presenteismoAtivo,
           valorPresenteismo,

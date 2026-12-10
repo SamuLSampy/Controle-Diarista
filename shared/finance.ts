@@ -43,6 +43,8 @@ export const DEFAULT_BOTOES_COMISSAO: BotaoComissaoDTO[] = [
 ];
 
 export const DEFAULT_CONFIG: ConfiguracaoDTO = {
+  nomeTurno: '',
+  configuracaoInicialConcluida: false,
   valorDiaria: 120,
   presenteismoAtivo: true,
   valorPresenteismo: 10,

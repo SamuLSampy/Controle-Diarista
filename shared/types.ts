@@ -27,6 +27,8 @@ export interface BotaoComissaoDTO {
 }
 
 export interface ConfiguracaoDTO {
+  nomeTurno: string;
+  configuracaoInicialConcluida: boolean;
   valorDiaria: number;
   presenteismoAtivo: boolean;
   valorPresenteismo: number;
@@ -36,6 +38,16 @@ export interface ConfiguracaoDTO {
   horarioFimExpediente: string; // HH:mm
   botoesComissao: BotaoComissaoDTO[];
   updatedAt?: string;
+}
+
+export interface AnaliseTurnoDTO {
+  valido: boolean;
+  isOvernight: boolean;
+  diasCobertos: number;
+  duracaoMinutos: number;
+  duracaoFormatada: string;
+  rolloverHHmm: string;
+  erro?: string;
 }
 
 export interface ExpedienteDTO {

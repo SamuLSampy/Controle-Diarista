@@ -27,6 +27,8 @@ import { ConfiguracaoModel } from '../models/Configuracao.js';
 import { ExpedienteModel } from '../models/Expediente.js';
 
 export function mapConfigDoc(doc: {
+  nomeTurno?: string;
+  configuracaoInicialConcluida?: boolean;
   valorDiaria: number;
   presenteismoAtivo?: boolean;
   valorPresenteismo: number;
@@ -57,6 +59,8 @@ export function mapConfigDoc(doc: {
       : DEFAULT_BOTOES_COMISSAO.map((b) => ({ ...b }));
 
   return {
+    nomeTurno: doc.nomeTurno ? String(doc.nomeTurno) : '',
+    configuracaoInicialConcluida: Boolean(doc.configuracaoInicialConcluida),
     valorDiaria: Number(doc.valorDiaria),
     presenteismoAtivo: doc.presenteismoAtivo ?? true,
     valorPresenteismo: Number(doc.valorPresenteismo),

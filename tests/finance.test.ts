@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  analisarTurno,
   computeTruckRecordedAt,
   getCalendarMonthBounds,
   getOperationalShiftInfo,
@@ -135,6 +136,34 @@ test('turno noturno 22:00-06:00 cobre dois dias sem dividir o expediente e orden
   const rec2345 = computeTruckRecordedAt('2026-12-10', '23:45', '22:00', '06:00');
   const rec0130 = computeTruckRecordedAt('2026-12-10', '01:30', '22:00', '06:00');
   assert.ok(rec0130.getTime() > rec2345.getTime());
+});
+
+test('analisarTurno detecta 1 dia, 2 dias (madrugada), duração e horários inválidos', () => {
+  const diurno = analisarTurno('08:00', '17:00');
+  assert.equal(diurno.valido, true);
+  assert.equal(diurno.isOvernight, false);
+  assert.equal(diurno.diasCobertos, 1);
+  assert.equal(diurno.duracaoFormatada, '9h');
+
+  const noturno = analisarTurno('22:00', '06:00');
+  assert.equal(noturno.valido, true);
+  assert.equal(noturno.isOvernight, true);
+  assert.equal(noturno.diasCobertos, 2);
+  assert.equal(noturno.duracaoFormatada, '8h');
+  assert.equal(noturno.rolloverHHmm, '09:00');
+
+  const quebrado = analisarTurno('23:30', '07:00');
+  assert.equal(quebrado.valido, true);
+  assert.equal(quebrado.isOvernight, true);
+  assert.equal(quebrado.diasCobertos, 2);
+  assert.equal(quebrado.duracaoFormatada, '7h 30min');
+
+  const igual = analisarTurno('22:00', '22:00');
+  assert.equal(igual.valido, false);
+  assert.ok(igual.erro);
+
+  const vazio = analisarTurno('', '06:00');
+  assert.equal(vazio.valido, false);
 });
 
 test('presenteísmo semanal: ativo, falta zera tudo, dia desativado (Natal/folga) e regra desligada', () => {

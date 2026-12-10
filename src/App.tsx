@@ -9,6 +9,7 @@ import { BottomNav, type AppTab } from './components/BottomNav';
 import { ConfiguracoesView } from './components/ConfiguracoesView';
 import { ExpedienteView } from './components/ExpedienteView';
 import { HistoricoView } from './components/HistoricoView';
+import { OnboardingSetup } from './components/OnboardingSetup';
 import { ResumoView } from './components/ResumoView';
 import { Toast, type ToastMessage } from './components/Toast';
 import { TopBar } from './components/TopBar';
@@ -149,6 +150,32 @@ export function App() {
     await loadExpediente(null);
     setRefreshTrigger((v) => v + 1);
   };
+
+  const needsOnboarding =
+    !loadingHoje && config !== null && !config.configuracaoInicialConcluida;
+
+  if (needsOnboarding && config) {
+    return (
+      <>
+        <Toast toast={toast} onDismiss={() => setToast(null)} />
+        <OnboardingSetup
+          initialConfig={config}
+          auth={auth}
+          onOpenAccount={() => setAccountModalOpen(true)}
+          onCompleted={handleConfigSaved}
+          onNotify={notify}
+        />
+        {accountModalOpen && (
+          <AccountModal
+            auth={auth}
+            onClose={() => setAccountModalOpen(false)}
+            onAuthChanged={handleAuthChanged}
+            onNotify={notify}
+          />
+        )}
+      </>
+    );
+  }
 
   return (
     <div className="min-h-dvh bg-black text-[#EDEDED]">

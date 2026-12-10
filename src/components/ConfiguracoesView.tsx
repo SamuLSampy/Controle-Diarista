@@ -18,9 +18,9 @@ import {
   User,
 } from 'lucide-react';
 import {
+  analisarTurno,
   getOperationalShiftInfo,
   getPayrollCycleBounds,
-  isOvernightShift,
 } from '../../shared/dates';
 import { DEFAULT_BOTOES_COMISSAO } from '../../shared/finance';
 import type {
@@ -62,6 +62,7 @@ export function ConfiguracoesView({
   onConfigSaved,
   onNotify,
 }: ConfiguracoesViewProps) {
+  const [nomeTurno, setNomeTurno] = useState('');
   const [valorDiaria, setValorDiaria] = useState('120');
   const [aplicarCiclo, setAplicarCiclo] = useState(false);
   const [presenteismoAtivo, setPresenteismoAtivo] = useState(true);
@@ -90,6 +91,7 @@ export function ConfiguracoesView({
 
   useEffect(() => {
     if (config) {
+      setNomeTurno(config.nomeTurno || '');
       setValorDiaria(String(config.valorDiaria));
       setPresenteismoAtivo(config.presenteismoAtivo);
       setValorPresenteismo(String(config.valorPresenteismo));
@@ -137,6 +139,7 @@ export function ConfiguracoesView({
     setSaving(true);
     try {
       const updated = await api.updateConfiguracoes({
+        nomeTurno: nomeTurno.trim(),
         valorDiaria: Number(valorDiaria),
         presenteismoAtivo,
         valorPresenteismo: Number(valorPresenteismo),
@@ -255,7 +258,8 @@ export function ConfiguracoesView({
     shiftPreview.operationalDate,
     closingDayNum
   );
-  const overnight = isOvernightShift(horarioInicio, horarioFim);
+  const analiseTurno = analisarTurno(horarioInicio, horarioFim);
+  const overnight = analiseTurno.isOvernight;
   const diariaChanged =
     config !== null && Number(valorDiaria) !== Number(config.valorDiaria);
 
@@ -318,15 +322,33 @@ export function ConfiguracoesView({
               {overnight ? (
                 <>
                   <Moon className="h-3 w-3 text-violet-400" />
-                  Turno Noturno (2 dias)
+                  Consome 2 dias ({analiseTurno.duracaoFormatada})
                 </>
               ) : (
                 <>
                   <Sun className="h-3 w-3 text-amber-400" />
-                  Turno Diurno
+                  1 dia ({analiseTurno.duracaoFormatada || '—'})
                 </>
               )}
             </span>
+          </div>
+
+          <div>
+            <label
+              htmlFor="cfg-nome-turno"
+              className="mb-1.5 block text-xs font-medium text-[#A1A1A1]"
+            >
+              Nome do Turno
+            </label>
+            <input
+              id="cfg-nome-turno"
+              type="text"
+              maxLength={50}
+              value={nomeTurno}
+              onChange={(e) => setNomeTurno(e.target.value)}
+              placeholder="Ex.: Turno Noturno, 3º Turno..."
+              className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-sm font-semibold text-white placeholder:text-[#555555] focus:border-white/50 focus:outline-none"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-3">

@@ -5,6 +5,8 @@ import type { BotaoComissaoDTO } from '../../shared/types.js';
 export interface ConfiguracaoDoc {
   userId: string;
   key: string;
+  nomeTurno: string;
+  configuracaoInicialConcluida: boolean;
   valorDiaria: number;
   presenteismoAtivo: boolean;
   valorPresenteismo: number;
@@ -38,6 +40,8 @@ const ConfiguracaoSchema = new Schema<ConfiguracaoDoc>(
   {
     userId: { type: String, required: true, unique: true, default: 'local', index: true },
     key: { type: String, required: true, default: 'default' },
+    nomeTurno: { type: String, default: '', trim: true },
+    configuracaoInicialConcluida: { type: Boolean, required: true, default: false },
     valorDiaria: { type: Number, required: true, default: 120, min: 0 },
     presenteismoAtivo: { type: Boolean, required: true, default: true },
     valorPresenteismo: { type: Number, required: true, default: 10, min: 0 },

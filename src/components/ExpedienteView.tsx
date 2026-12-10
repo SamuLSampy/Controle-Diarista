@@ -273,7 +273,8 @@ export function ExpedienteView({
                 <Moon className="h-3.5 w-3.5 text-[#888888] shrink-0" />
               )}
               <p className="truncate text-sm font-semibold tracking-tight text-white">
-                Turno {formatDateShortLabel(data)}
+                {config.nomeTurno ? `${config.nomeTurno} • ` : 'Turno '}
+                {formatDateShortLabel(data)}
               </p>
             </div>
             <p className="text-[11px] text-[#777777] tabular-nums">
