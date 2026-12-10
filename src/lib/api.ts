@@ -1,0 +1,263 @@
+import type {
+  AuthMeResponse,
+  CalendarioMesResponse,
+  CaminhaoDTO,
+  ConfiguracaoDTO,
+  CorBotao,
+  ExpedienteDetalheResponse,
+  HealthResponse,
+  ModoPeriodo,
+  ResumoCompletoResponse,
+  StatusExpediente,
+  UsuarioDTO,
+} from '../../shared/types';
+import { getLocalTimeHHmm, getLocalTodayStr } from './format';
+
+export type SyncState = 'idle' | 'saving' | 'saved' | 'error';
+
+type SyncListener = (state: SyncState, errorMessage?: string | null) => void;
+
+const listeners = new Set<SyncListener>();
+
+export function subscribeSyncState(listener: SyncListener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function notifySync(state: SyncState, errorMessage?: string | null) {
+  for (const listener of listeners) {
+    listener(state, errorMessage);
+  }
+}
+
+async function requestJson<T>(
+  url: string,
+  options: RequestInit & { trackSave?: boolean } = {}
+): Promise<T> {
+  const { trackSave = false, headers, ...rest } = options;
+  if (trackSave) notifySync('saving', null);
+
+  try {
+    const res = await fetch(url, {
+      credentials: 'include',
+      ...rest,
+      headers: {
+        'Content-Type': 'application/json',
+        ...headers,
+      },
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg =
+        typeof data?.error === 'string'
+          ? data.error
+          : `Erro HTTP ${res.status} ao comunicar com o servidor.`;
+      if (trackSave) notifySync('error', msg);
+      throw new Error(msg);
+    }
+
+    if (trackSave) notifySync('saved', null);
+    return data as T;
+  } catch (err) {
+    const msg =
+      err instanceof Error
+        ? err.message
+        : 'Falha de rede ao comunicar com o servidor.';
+    if (trackSave) notifySync('error', msg);
+    throw err instanceof Error ? err : new Error(msg);
+  }
+}
+
+export const api = {
+  getHealth(): Promise<HealthResponse> {
+    return requestJson<HealthResponse>('/api/health');
+  },
+
+  getAuthMe(): Promise<AuthMeResponse> {
+    return requestJson<AuthMeResponse>('/api/auth/me');
+  },
+
+  loginWithGoogle(
+    credential: string,
+    importLocalData: boolean = true
+  ): Promise<{ authenticated: boolean; user: UsuarioDTO }> {
+    return requestJson<{ authenticated: boolean; user: UsuarioDTO }>(
+      '/api/auth/google',
+      {
+        method: 'POST',
+        body: JSON.stringify({ credential, importLocalData }),
+        trackSave: true,
+      }
+    );
+  },
+
+  logout(): Promise<{ ok: boolean }> {
+    return requestJson<{ ok: boolean }>('/api/auth/logout', {
+      method: 'POST',
+    });
+  },
+
+  getConfiguracoes(): Promise<ConfiguracaoDTO> {
+    return requestJson<ConfiguracaoDTO>('/api/configuracoes');
+  },
+
+  updateConfiguracoes(
+    payload: Partial<ConfiguracaoDTO> & { aplicarDiariaNoCicloAtual?: boolean }
+  ): Promise<ConfiguracaoDTO> {
+    const hoje = getLocalTodayStr();
+    const horaLocal = getLocalTimeHHmm();
+    return requestJson<ConfiguracaoDTO>(
+      `/api/configuracoes?hoje=${hoje}&horaLocal=${horaLocal}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+        trackSave: true,
+      }
+    );
+  },
+
+  getExpedienteAtual(): Promise<ExpedienteDetalheResponse> {
+    const dataLocal = getLocalTodayStr();
+    const horaLocal = getLocalTimeHHmm();
+    return requestJson<ExpedienteDetalheResponse>(
+      `/api/expedientes/atual?dataLocal=${dataLocal}&horaLocal=${horaLocal}`
+    );
+  },
+
+  getExpediente(
+    data: string,
+    hojeOperacional?: string
+  ): Promise<ExpedienteDetalheResponse> {
+    const hoje = hojeOperacional ?? getLocalTodayStr();
+    const horaLocal = getLocalTimeHHmm();
+    return requestJson<ExpedienteDetalheResponse>(
+      `/api/expedientes/${data}?hoje=${hoje}&horaLocal=${horaLocal}`
+    );
+  },
+
+  saveExpediente(
+    data: string,
+    payload: {
+      status: StatusExpediente;
+      diariaBase?: number;
+      observacoes?: string;
+    },
+    hojeOperacional?: string
+  ): Promise<ExpedienteDetalheResponse> {
+    const hoje = hojeOperacional ?? getLocalTodayStr();
+    const horaLocal = getLocalTimeHHmm();
+    return requestJson<ExpedienteDetalheResponse>(
+      `/api/expedientes/${data}?hoje=${hoje}&horaLocal=${horaLocal}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ ...payload, hoje, horaLocal }),
+        trackSave: true,
+      }
+    );
+  },
+
+  deleteExpediente(
+    data: string,
+    hojeOperacional?: string
+  ): Promise<ExpedienteDetalheResponse> {
+    const hoje = hojeOperacional ?? getLocalTodayStr();
+    const horaLocal = getLocalTimeHHmm();
+    return requestJson<ExpedienteDetalheResponse>(
+      `/api/expedientes/${data}?hoje=${hoje}&horaLocal=${horaLocal}`,
+      {
+        method: 'DELETE',
+        trackSave: true,
+      }
+    );
+  },
+
+  addCaminhao(payload: {
+    data: string;
+    horario?: string;
+    quantidadeCaixas?: number | null;
+    valorComissao?: number;
+    identificacao?: string;
+    botaoLabel?: string;
+    botaoCor?: CorBotao | '';
+  }): Promise<{ caminhao: CaminhaoDTO; dia: ExpedienteDetalheResponse }> {
+    const hoje = getLocalTodayStr();
+    const horaLocal = getLocalTimeHHmm();
+    return requestJson<{ caminhao: CaminhaoDTO; dia: ExpedienteDetalheResponse }>(
+      `/api/caminhoes?hoje=${hoje}&horaLocal=${horaLocal}`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ ...payload, hoje, horaLocal }),
+        trackSave: true,
+      }
+    );
+  },
+
+  updateCaminhao(
+    id: string,
+    payload: {
+      horario?: string;
+      quantidadeCaixas?: number | null;
+      valorComissao?: number;
+      identificacao?: string;
+      botaoLabel?: string;
+      botaoCor?: CorBotao | '';
+    },
+    hojeOperacional?: string
+  ): Promise<{ caminhao: CaminhaoDTO; dia: ExpedienteDetalheResponse }> {
+    const hoje = hojeOperacional ?? getLocalTodayStr();
+    const horaLocal = getLocalTimeHHmm();
+    return requestJson<{ caminhao: CaminhaoDTO; dia: ExpedienteDetalheResponse }>(
+      `/api/caminhoes/${id}?hoje=${hoje}&horaLocal=${horaLocal}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ ...payload, hoje, horaLocal }),
+        trackSave: true,
+      }
+    );
+  },
+
+  deleteCaminhao(
+    id: string,
+    hojeOperacional?: string
+  ): Promise<{ deletedId: string; dia: ExpedienteDetalheResponse }> {
+    const hoje = hojeOperacional ?? getLocalTodayStr();
+    const horaLocal = getLocalTimeHHmm();
+    return requestJson<{ deletedId: string; dia: ExpedienteDetalheResponse }>(
+      `/api/caminhoes/${id}?hoje=${hoje}&horaLocal=${horaLocal}`,
+      {
+        method: 'DELETE',
+        trackSave: true,
+      }
+    );
+  },
+
+  getResumo(params: {
+    modo: ModoPeriodo;
+    referencia?: string;
+  }): Promise<ResumoCompletoResponse> {
+    const hoje = getLocalTodayStr();
+    const horaLocal = getLocalTimeHHmm();
+    const qs = new URLSearchParams({
+      hoje,
+      horaLocal,
+      modo: params.modo,
+      referencia: params.referencia ?? hoje,
+    });
+    return requestJson<ResumoCompletoResponse>(`/api/resumo?${qs.toString()}`);
+  },
+
+  getCalendario(ano: number, mes: number): Promise<CalendarioMesResponse> {
+    const hoje = getLocalTodayStr();
+    const horaLocal = getLocalTimeHHmm();
+    const qs = new URLSearchParams({
+      ano: String(ano),
+      mes: String(mes),
+      hoje,
+      horaLocal,
+    });
+    return requestJson<CalendarioMesResponse>(`/api/calendario?${qs.toString()}`);
+  },
+};

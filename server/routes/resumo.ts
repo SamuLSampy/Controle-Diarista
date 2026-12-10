@@ -1,0 +1,314 @@
+import { Router } from 'express';
+import {
+  MONTH_NAMES_PT,
+  addDays,
+  formatDateStr,
+  formatShortDateBR,
+  getBrazilTimeHHmm,
+  getBrazilTodayStr,
+  getCalendarMonthBounds,
+  getClosingDateForMonth,
+  getDaysInMonth,
+  getOperationalShiftInfo,
+  getPayrollCycleBounds,
+  getWeekStart,
+  isValidDateStr,
+  isValidHHmm,
+  parseDateStr,
+} from '../../shared/dates.js';
+import {
+  avaliarPresenteismoSemana,
+  calcularResumoDia,
+  calcularResumoPeriodo,
+  calcularResumoSemana,
+} from '../../shared/finance.js';
+import type {
+  CalendarioDiaDTO,
+  CalendarioMesResponse,
+  ModoPeriodo,
+  ResumoCompletoResponse,
+  WeekPresenteismoDTO,
+} from '../../shared/types.js';
+import { ensureDatabaseConnected } from '../db.js';
+import { CaminhaoModel } from '../models/Caminhao.js';
+import { ExpedienteModel } from '../models/Expediente.js';
+import {
+  getOrCreateConfiguracao,
+  mapCaminhaoDoc,
+  mapExpedienteDoc,
+} from '../services/financeiroService.js';
+
+export const resumoRouter = Router();
+
+resumoRouter.get('/resumo', async (req, res, next) => {
+  try {
+    await ensureDatabaseConnected();
+    const userId = req.userId;
+    const config = await getOrCreateConfiguracao(userId);
+
+    const rawHoje =
+      typeof req.query.hoje === 'string' && isValidDateStr(req.query.hoje)
+        ? req.query.hoje
+        : getBrazilTodayStr();
+    const horaLocal =
+      typeof req.query.horaLocal === 'string' && isValidHHmm(req.query.horaLocal)
+        ? req.query.horaLocal
+        : getBrazilTimeHHmm();
+
+    // Se o cliente não passou um 'hoje' operacional explícito, respeita o turno noturno
+    const hojeData =
+      typeof req.query.hoje === 'string' &&
+      isValidDateStr(req.query.hoje) &&
+      req.query.turnoResolvido === '1'
+        ? req.query.hoje
+        : getOperationalShiftInfo(
+            rawHoje,
+            horaLocal,
+            config.horarioInicioExpediente,
+            config.horarioFimExpediente
+          ).operationalDate;
+
+    const modo: ModoPeriodo =
+      req.query.modo === 'calendario' ? 'calendario' : 'folha';
+
+    const refData =
+      typeof req.query.referencia === 'string' && isValidDateStr(req.query.referencia)
+        ? req.query.referencia
+        : hojeData;
+
+    const currentWeekStart = getWeekStart(hojeData);
+    const currentWeekEnd = addDays(currentWeekStart, 6);
+
+    let inicio: string;
+    let fim: string;
+    let dataFechamento: string | null = null;
+    let label: string;
+
+    if (modo === 'folha') {
+      const cycle = getPayrollCycleBounds(refData, config.diaFechamentoFolha);
+      inicio = cycle.inicio;
+      fim = cycle.fim;
+      dataFechamento = cycle.dataFechamento;
+      label = `Ciclo ${formatShortDateBR(inicio)} a ${formatShortDateBR(fim)}`;
+    } else {
+      const { year, month } = parseDateStr(refData);
+      const bounds = getCalendarMonthBounds(year, month);
+      inicio = bounds.inicio;
+      fim = bounds.fim;
+      dataFechamento = getClosingDateForMonth(
+        year,
+        month,
+        config.diaFechamentoFolha
+      );
+      label = `${MONTH_NAMES_PT[month - 1]} ${year}`;
+    }
+
+    const periodoWeekStart = getWeekStart(inicio);
+    const periodoWeekEnd = addDays(getWeekStart(fim), 6);
+
+    const minExpDate =
+      periodoWeekStart < currentWeekStart ? periodoWeekStart : currentWeekStart;
+    const maxExpDate =
+      periodoWeekEnd > currentWeekEnd ? periodoWeekEnd : currentWeekEnd;
+
+    const minCamDate = inicio < currentWeekStart ? inicio : currentWeekStart;
+    const maxCamDate = fim > currentWeekEnd ? fim : currentWeekEnd;
+
+    const [expDocs, camDocs] = await Promise.all([
+      ExpedienteModel.find({
+        userId,
+        data: { $gte: minExpDate, $lte: maxExpDate },
+      }).lean(),
+      CaminhaoModel.find({
+        userId,
+        data: { $gte: minCamDate, $lte: maxCamDate },
+      }).lean(),
+    ]);
+
+    const allExps = expDocs.map(mapExpedienteDoc);
+    const allCams = camDocs.map(mapCaminhaoDoc);
+
+    const expsSemanaAtual = allExps.filter(
+      (e) => e.data >= currentWeekStart && e.data <= currentWeekEnd
+    );
+    const camsSemanaAtual = allCams.filter(
+      (c) => c.data >= currentWeekStart && c.data <= currentWeekEnd
+    );
+
+    const semanaAtual = calcularResumoSemana(
+      currentWeekStart,
+      expsSemanaAtual,
+      camsSemanaAtual,
+      config,
+      hojeData
+    );
+
+    const expHoje = expsSemanaAtual.find((e) => e.data === hojeData) ?? null;
+    const camsHoje = camsSemanaAtual.filter((c) => c.data === hojeData);
+    const hoje = calcularResumoDia(
+      hojeData,
+      expHoje,
+      camsHoje,
+      semanaAtual.presenteismo,
+      config
+    );
+
+    const camsNoPeriodo = allCams.filter((c) => c.data >= inicio && c.data <= fim);
+    const periodo = calcularResumoPeriodo(
+      { modo, inicio, fim, dataFechamento, label },
+      allExps.filter(
+        (e) => e.data >= periodoWeekStart && e.data <= periodoWeekEnd
+      ),
+      camsNoPeriodo,
+      config,
+      hojeData
+    );
+
+    const payload: ResumoCompletoResponse = {
+      hojeData,
+      config,
+      hoje,
+      semanaAtual,
+      periodo,
+    };
+
+    res.json(payload);
+  } catch (err) {
+    next(err);
+  }
+});
+
+resumoRouter.get('/calendario', async (req, res, next) => {
+  try {
+    await ensureDatabaseConnected();
+    const userId = req.userId;
+    const config = await getOrCreateConfiguracao(userId);
+
+    const rawHoje =
+      typeof req.query.hoje === 'string' && isValidDateStr(req.query.hoje)
+        ? req.query.hoje
+        : getBrazilTodayStr();
+    const horaLocal =
+      typeof req.query.horaLocal === 'string' && isValidHHmm(req.query.horaLocal)
+        ? req.query.horaLocal
+        : getBrazilTimeHHmm();
+
+    const hojeData =
+      req.query.turnoResolvido === '1'
+        ? rawHoje
+        : getOperationalShiftInfo(
+            rawHoje,
+            horaLocal,
+            config.horarioInicioExpediente,
+            config.horarioFimExpediente
+          ).operationalDate;
+
+    const todayParsed = parseDateStr(hojeData);
+    const anoRaw = req.query.ano ? Number(req.query.ano) : todayParsed.year;
+    const mesRaw = req.query.mes ? Number(req.query.mes) : todayParsed.month;
+
+    const ano =
+      Number.isFinite(anoRaw) && anoRaw >= 2000 && anoRaw <= 2100
+        ? Math.trunc(anoRaw)
+        : todayParsed.year;
+    const mes =
+      Number.isFinite(mesRaw) && mesRaw >= 1 && mesRaw <= 12
+        ? Math.trunc(mesRaw)
+        : todayParsed.month;
+
+    const { inicio, fim } = getCalendarMonthBounds(ano, mes);
+    const weekStartMin = getWeekStart(inicio);
+    const weekEndMax = addDays(getWeekStart(fim), 6);
+
+    const [expDocs, camDocs] = await Promise.all([
+      ExpedienteModel.find({
+        userId,
+        data: { $gte: weekStartMin, $lte: weekEndMax },
+      }).lean(),
+      CaminhaoModel.find({
+        userId,
+        data: { $gte: inicio, $lte: fim },
+      }).lean(),
+    ]);
+
+    const exps = expDocs.map(mapExpedienteDoc);
+    const cams = camDocs.map(mapCaminhaoDoc);
+
+    const expByDate = new Map(exps.map((e) => [e.data, e]));
+    const expsByWeek = new Map<string, typeof exps>();
+    for (const e of exps) {
+      const wk = e.semanaInicio || getWeekStart(e.data);
+      const arr = expsByWeek.get(wk);
+      if (arr) arr.push(e);
+      else expsByWeek.set(wk, [e]);
+    }
+
+    const weekEvalCache = new Map<string, WeekPresenteismoDTO>();
+    const getWeekEval = (wk: string): WeekPresenteismoDTO => {
+      let cached = weekEvalCache.get(wk);
+      if (!cached) {
+        cached = avaliarPresenteismoSemana(
+          wk,
+          expsByWeek.get(wk) ?? [],
+          config,
+          hojeData
+        );
+        weekEvalCache.set(wk, cached);
+      }
+      return cached;
+    };
+
+    const camStatsByDate = new Map<string, { total: number; count: number }>();
+    for (const c of cams) {
+      const prev = camStatsByDate.get(c.data) ?? { total: 0, count: 0 };
+      prev.total += Number(c.valorComissao) || 0;
+      prev.count += 1;
+      camStatsByDate.set(c.data, prev);
+    }
+
+    const dataFechamentoNoMes = getClosingDateForMonth(
+      ano,
+      mes,
+      config.diaFechamentoFolha
+    );
+    const totalDays = getDaysInMonth(ano, mes);
+    const dias: CalendarioDiaDTO[] = [];
+
+    for (let day = 1; day <= totalDays; day += 1) {
+      const data = formatDateStr(ano, mes, day);
+      const exp = expByDate.get(data) ?? null;
+      const weekEval = getWeekEval(getWeekStart(data));
+      const camStat = camStatsByDate.get(data) ?? { total: 0, count: 0 };
+
+      const diariaBase = exp?.status === 'trabalhado' ? Number(exp.diariaBase) : 0;
+      const presenteismoDia =
+        exp?.status === 'trabalhado' ? weekEval.valorPorDia : 0;
+
+      dias.push({
+        data,
+        diaNumero: day,
+        status: exp?.status ?? null,
+        diariaBase,
+        presenteismoDia,
+        statusPresenteismoSemana: weekEval.status,
+        totalComissoes: camStat.total,
+        quantidadeCaminhoes: camStat.count,
+        totalDia: diariaBase + presenteismoDia + camStat.total,
+        ehHoje: data === hojeData,
+        ehFechamentoFolha: data === dataFechamentoNoMes,
+      });
+    }
+
+    const response: CalendarioMesResponse = {
+      ano,
+      mes,
+      diaFechamentoFolha: config.diaFechamentoFolha,
+      dataFechamentoNoMes,
+      dias,
+    };
+
+    res.json(response);
+  } catch (err) {
+    next(err);
+  }
+});

@@ -1,0 +1,309 @@
+import type { TurnoInfoDTO } from './types.js';
+
+const BRAZIL_TZ = 'America/Sao_Paulo';
+
+export const SHORT_WEEKDAY_LABELS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'] as const;
+
+export const MONTH_NAMES_PT = [
+  'Janeiro',
+  'Fevereiro',
+  'Março',
+  'Abril',
+  'Maio',
+  'Junho',
+  'Julho',
+  'Agosto',
+  'Setembro',
+  'Outubro',
+  'Novembro',
+  'Dezembro',
+] as const;
+
+export function isValidDateStr(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+export function isValidHHmm(value: unknown): value is string {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+export function parseHHmmToMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+}
+
+export function minutesToHHmm(totalMinutes: number): string {
+  const norm = ((Math.trunc(totalMinutes) % 1440) + 1440) % 1440;
+  const h = Math.floor(norm / 60);
+  const m = norm % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+export function parseDateStr(dateStr: string): { year: number; month: number; day: number } {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  return { year, month, day };
+}
+
+export function formatDateStr(year: number, month: number, day: number): string {
+  const y = String(year).padStart(4, '0');
+  const m = String(month).padStart(2, '0');
+  const d = String(day).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function toUtcNoon(dateStr: string): Date {
+  const { year, month, day } = parseDateStr(dateStr);
+  return new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+}
+
+function fromUtcNoon(dt: Date): string {
+  return formatDateStr(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+}
+
+export function addDays(dateStr: string, days: number): string {
+  const dt = toUtcNoon(dateStr);
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return fromUtcNoon(dt);
+}
+
+export function diffDays(startStr: string, endStr: string): number {
+  const a = toUtcNoon(startStr).getTime();
+  const b = toUtcNoon(endStr).getTime();
+  return Math.round((b - a) / 86_400_000);
+}
+
+export function compareDateStr(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
+export function getBrazilTodayStr(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: BRAZIL_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
+
+export function getBrazilTimeHHmm(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('pt-BR', {
+    timeZone: BRAZIL_TZ,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(now);
+}
+
+export function isOvernightShift(inicioHHmm: string, fimHHmm: string): boolean {
+  if (!isValidHHmm(inicioHHmm) || !isValidHHmm(fimHHmm)) return false;
+  return parseHHmmToMinutes(inicioHHmm) > parseHHmmToMinutes(fimHHmm);
+}
+
+/**
+ * Para turnos noturnos (ex.: 22:00 -> 06:00), define até qual horário da manhã
+ * o turno da noite anterior ainda está ativo (margem de até 3h ou metade do intervalo diurno).
+ * Ex.: 22:00 -> 06:00 dá rollover às 09:00.
+ */
+export function getShiftRolloverMinutes(inicioHHmm: string, fimHHmm: string): number {
+  if (!isOvernightShift(inicioHHmm, fimHHmm)) return 0;
+  const startMin = parseHHmmToMinutes(inicioHHmm);
+  const endMin = parseHHmmToMinutes(fimHHmm);
+  return endMin + Math.min(180, Math.floor((startMin - endMin) / 2));
+}
+
+/**
+ * Resolve qual data operacional de expediente está ativa para o par (dataCalendario, horaAtual)
+ * considerando turnos noturnos que cobrem dois dias (ex.: 22:00 até 06:00).
+ */
+export function getOperationalShiftInfo(
+  calendarDateStr: string,
+  currentHHmm: string,
+  inicioHHmm: string,
+  fimHHmm: string
+): TurnoInfoDTO {
+  const safeStart = isValidHHmm(inicioHHmm) ? inicioHHmm : '22:00';
+  const safeEnd = isValidHHmm(fimHHmm) ? fimHHmm : '06:00';
+  const safeNow = isValidHHmm(currentHHmm) ? currentHHmm : '12:00';
+
+  const overnight = isOvernightShift(safeStart, safeEnd);
+  const rolloverMin = getShiftRolloverMinutes(safeStart, safeEnd);
+  const nowMin = parseHHmmToMinutes(safeNow);
+
+  const inAfterMidnightPortion = overnight && nowMin < rolloverMin;
+  const operationalDate = inAfterMidnightPortion
+    ? addDays(calendarDateStr, -1)
+    : calendarDateStr;
+  const shiftEndDate = overnight ? addDays(operationalDate, 1) : operationalDate;
+
+  return {
+    operationalDate,
+    shiftEndDate,
+    isOvernight: overnight,
+    inAfterMidnightPortion,
+    horarioInicio: safeStart,
+    horarioFim: safeEnd,
+    rolloverHHmm: minutesToHHmm(rolloverMin),
+  };
+}
+
+/**
+ * Calcula o timestamp real (Date) de um caminhão pertencente ao expediente `shiftData`,
+ * garantindo que horários da madrugada (ex.: 01:30 num turno 22:00-06:00) fiquem
+ * cronologicamente depois dos horários da noite (ex.: 23:45).
+ */
+export function computeTruckRecordedAt(
+  shiftData: string,
+  horarioHHmm: string,
+  inicioHHmm: string,
+  fimHHmm: string
+): Date {
+  const safeHorario = isValidHHmm(horarioHHmm) ? horarioHHmm : '12:00';
+  const overnight = isOvernightShift(inicioHHmm, fimHHmm);
+  const rolloverMin = getShiftRolloverMinutes(inicioHHmm, fimHHmm);
+  const horarioMin = parseHHmmToMinutes(safeHorario);
+
+  const realDate =
+    overnight && horarioMin < rolloverMin ? addDays(shiftData, 1) : shiftData;
+
+  return new Date(`${realDate}T${safeHorario}:00-03:00`);
+}
+
+/**
+ * Retorna 1 (Segunda) até 7 (Domingo) no padrão ISO.
+ */
+export function getDayOfWeekISO(dateStr: string): number {
+  const jsDay = toUtcNoon(dateStr).getUTCDay(); // 0=Dom..6=Sáb
+  return jsDay === 0 ? 7 : jsDay;
+}
+
+/**
+ * Retorna a Segunda-feira (YYYY-MM-DD) da semana ISO da data fornecida.
+ */
+export function getWeekStart(dateStr: string): string {
+  const isoDay = getDayOfWeekISO(dateStr);
+  return addDays(dateStr, -(isoDay - 1));
+}
+
+/**
+ * Retorna os 6 dias operacionais (Segunda a Sábado).
+ */
+export function getOperationalWeekDates(weekStart: string): string[] {
+  return Array.from({ length: 6 }, (_, i) => addDays(weekStart, i));
+}
+
+/**
+ * Retorna todos os 7 dias (Segunda a Domingo).
+ */
+export function getFullWeekDates(weekStart: string): string[] {
+  return Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+}
+
+export function getDaysInMonth(year: number, month1to12: number): number {
+  return new Date(Date.UTC(year, month1to12, 0, 12, 0, 0)).getUTCDate();
+}
+
+export function clampDayInMonth(year: number, month1to12: number, targetDay: number): number {
+  const maxDays = getDaysInMonth(year, month1to12);
+  return Math.max(1, Math.min(maxDays, Math.trunc(targetDay)));
+}
+
+export function getClosingDateForMonth(
+  year: number,
+  month1to12: number,
+  diaFechamentoFolha: number
+): string {
+  const day = clampDayInMonth(year, month1to12, diaFechamentoFolha);
+  return formatDateStr(year, month1to12, day);
+}
+
+export function isPayrollClosingDate(dateStr: string, diaFechamentoFolha: number): boolean {
+  const { year, month } = parseDateStr(dateStr);
+  return dateStr === getClosingDateForMonth(year, month, diaFechamentoFolha);
+}
+
+export function shiftYearMonth(
+  year: number,
+  month1to12: number,
+  deltaMonths: number
+): { year: number; month: number } {
+  const dt = new Date(Date.UTC(year, month1to12 - 1 + deltaMonths, 1, 12, 0, 0));
+  return { year: dt.getUTCFullYear(), month: dt.getUTCMonth() + 1 };
+}
+
+export interface PayrollCycleBounds {
+  inicio: string;
+  fim: string;
+  dataFechamento: string;
+  mesReferencia: { year: number; month: number };
+}
+
+/**
+ * Calcula os limites do ciclo de folha de pagamento vigente para refDateStr.
+ */
+export function getPayrollCycleBounds(
+  refDateStr: string,
+  diaFechamentoFolha: number
+): PayrollCycleBounds {
+  const { year, month } = parseDateStr(refDateStr);
+  const closingThisMonth = getClosingDateForMonth(year, month, diaFechamentoFolha);
+
+  if (refDateStr <= closingThisMonth) {
+    const prev = shiftYearMonth(year, month, -1);
+    const prevClosing = getClosingDateForMonth(prev.year, prev.month, diaFechamentoFolha);
+    return {
+      inicio: addDays(prevClosing, 1),
+      fim: closingThisMonth,
+      dataFechamento: closingThisMonth,
+      mesReferencia: { year, month },
+    };
+  }
+
+  const next = shiftYearMonth(year, month, 1);
+  const nextClosing = getClosingDateForMonth(next.year, next.month, diaFechamentoFolha);
+  return {
+    inicio: addDays(closingThisMonth, 1),
+    fim: nextClosing,
+    dataFechamento: nextClosing,
+    mesReferencia: next,
+  };
+}
+
+export function getCalendarMonthBounds(
+  year: number,
+  month1to12: number
+): { inicio: string; fim: string } {
+  const lastDay = getDaysInMonth(year, month1to12);
+  return {
+    inicio: formatDateStr(year, month1to12, 1),
+    fim: formatDateStr(year, month1to12, lastDay),
+  };
+}
+
+export function shiftPayrollCycle(
+  refDateStr: string,
+  diaFechamentoFolha: number,
+  deltaMonths: number
+): PayrollCycleBounds {
+  const current = getPayrollCycleBounds(refDateStr, diaFechamentoFolha);
+  const shifted = shiftYearMonth(current.mesReferencia.year, current.mesReferencia.month, deltaMonths);
+  const closingTarget = getClosingDateForMonth(shifted.year, shifted.month, diaFechamentoFolha);
+  return getPayrollCycleBounds(closingTarget, diaFechamentoFolha);
+}
+
+export function formatShortDateBR(dateStr: string): string {
+  const { month, day } = parseDateStr(dateStr);
+  return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}`;
+}
+
+export function formatFullDateBR(dateStr: string): string {
+  const { year, month, day } = parseDateStr(dateStr);
+  return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
+}

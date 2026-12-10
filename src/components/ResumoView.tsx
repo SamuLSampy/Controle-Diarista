@@ -1,0 +1,392 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Coins,
+  TrendingUp,
+  Truck,
+  Wallet,
+} from 'lucide-react';
+import {
+  formatDateStr,
+  getClosingDateForMonth,
+  parseDateStr,
+  shiftPayrollCycle,
+  shiftYearMonth,
+} from '../../shared/dates';
+import type { ModoPeriodo, ResumoCompletoResponse } from '../../shared/types';
+import { api } from '../lib/api';
+import { formatBRL, formatDayMonthBR, getLocalTodayStr } from '../lib/format';
+import { PresenteismoBanner } from './PresenteismoBanner';
+
+interface ResumoViewProps {
+  activeShiftDate: string;
+  refreshTrigger: number;
+  onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
+}
+
+export function ResumoView({
+  activeShiftDate,
+  refreshTrigger,
+  onNotify,
+}: ResumoViewProps) {
+  const [modo, setModo] = useState<ModoPeriodo>('folha');
+  const [referencia, setReferencia] = useState<string>(
+    () => activeShiftDate || getLocalTodayStr()
+  );
+  const [resumo, setResumo] = useState<ResumoCompletoResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const loadResumo = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await api.getResumo({ modo, referencia });
+      setResumo(data);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Erro ao carregar resumo financeiro.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [modo, referencia, onNotify]);
+
+  useEffect(() => {
+    loadResumo();
+  }, [loadResumo, refreshTrigger]);
+
+  const handleShiftPeriod = (delta: number) => {
+    if (!resumo) return;
+    if (modo === 'folha') {
+      const shifted = shiftPayrollCycle(
+        referencia,
+        resumo.config.diaFechamentoFolha,
+        delta
+      );
+      setReferencia(shifted.dataFechamento);
+    } else {
+      const { year, month } = parseDateStr(referencia);
+      const next = shiftYearMonth(year, month, delta);
+      setReferencia(formatDateStr(next.year, next.month, 1));
+    }
+  };
+
+  const handleModeChange = (nextMode: ModoPeriodo) => {
+    setModo(nextMode);
+    setReferencia(activeShiftDate || getLocalTodayStr());
+  };
+
+  if (loading && !resumo) {
+    return (
+      <div className="space-y-4">
+        <div className="h-36 animate-pulse rounded-3xl bg-slate-800/70" />
+        <div className="h-44 animate-pulse rounded-3xl bg-slate-800/70" />
+        <div className="h-64 animate-pulse rounded-3xl bg-slate-800/70" />
+      </div>
+    );
+  }
+
+  if (!resumo) return null;
+
+  const { hoje, semanaAtual, periodo, config } = resumo;
+  const closingPreview = getClosingDateForMonth(
+    parseDateStr(periodo.fim).year,
+    parseDateStr(periodo.fim).month,
+    config.diaFechamentoFolha
+  );
+
+  const totalBase = Math.max(1, periodo.totalGeral);
+  const pctDiarias = Math.round((periodo.totalDiarias / totalBase) * 100);
+  const pctPres = Math.round((periodo.totalPresenteismo / totalBase) * 100);
+  const pctCom = Math.max(0, 100 - pctDiarias - pctPres);
+
+  return (
+    <div className="space-y-4">
+      {/* 1. Hoje (Turno Atual) */}
+      <section className="rounded-3xl border border-slate-800 bg-[#111827] p-4 shadow-lg">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Coins className="h-4 w-4 text-emerald-400" />
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+              Expediente ({formatDayMonthBR(hoje.data)})
+            </h2>
+          </div>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+              hoje.status === 'trabalhado'
+                ? 'bg-emerald-500/20 text-emerald-300'
+                : hoje.status === 'falta'
+                  ? 'bg-rose-500/20 text-rose-300'
+                  : hoje.status === 'folga'
+                    ? 'bg-indigo-500/20 text-indigo-300'
+                    : 'bg-slate-800 text-slate-400'
+            }`}
+          >
+            {hoje.status === 'trabalhado'
+              ? 'Presente'
+              : hoje.status === 'falta'
+                ? 'Falta'
+                : hoje.status === 'folga'
+                  ? 'Folga / Off'
+                  : 'Não marcado'}
+          </span>
+        </div>
+
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <div className="rounded-2xl bg-slate-900/80 p-3">
+            <p className="text-[11px] font-semibold text-slate-400">Comissões</p>
+            <p className="mt-1 text-base font-extrabold text-sky-300 tabular-nums">
+              {formatBRL(hoje.totalComissoes)}
+            </p>
+            <p className="text-[10px] text-slate-500 tabular-nums">
+              {hoje.quantidadeCaminhoes} caminhões
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-slate-900/80 p-3">
+            <p className="text-[11px] font-semibold text-slate-400">Diária Fixa</p>
+            <p className="mt-1 text-base font-extrabold text-emerald-300 tabular-nums">
+              {formatBRL(hoje.diariaBase)}
+            </p>
+            <p className="text-[10px] text-slate-500 tabular-nums">
+              +{formatBRL(hoje.presenteismoDia)} pres.
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/30 p-3">
+            <p className="text-[11px] font-semibold text-emerald-300">Total Dia</p>
+            <p className="mt-1 text-base font-black text-white tabular-nums">
+              {formatBRL(hoje.totalEstimado)}
+            </p>
+            <p className="text-[10px] text-emerald-300/70">
+              {hoje.presenteismoConfirmado ? 'Confirmado' : 'Estimado'}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Semana Atual */}
+      <section className="rounded-3xl border border-slate-800 bg-[#111827] p-4 shadow-lg space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <TrendingUp className="h-4 w-4 text-sky-400" />
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+              Semana Atual ({formatDayMonthBR(semanaAtual.semanaInicio)} a{' '}
+              {formatDayMonthBR(semanaAtual.semanaFimOperacional)})
+            </h2>
+          </div>
+          <span className="text-base font-black text-white tabular-nums">
+            {formatBRL(semanaAtual.totalGeral)}
+          </span>
+        </div>
+
+        <PresenteismoBanner
+          presenteismo={semanaAtual.presenteismo}
+          valorDiarioConfig={config.valorPresenteismo}
+        />
+
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-xl bg-slate-900/75 px-2 py-2.5">
+            <p className="text-[11px] text-slate-400">Diárias</p>
+            <p className="mt-0.5 text-sm font-extrabold text-slate-100 tabular-nums">
+              {formatBRL(semanaAtual.totalDiarias)}
+            </p>
+          </div>
+          <div className="rounded-xl bg-slate-900/75 px-2 py-2.5">
+            <p className="text-[11px] text-slate-400">Comissões</p>
+            <p className="mt-0.5 text-sm font-extrabold text-sky-300 tabular-nums">
+              {formatBRL(semanaAtual.totalComissoes)}
+            </p>
+          </div>
+          <div className="rounded-xl bg-slate-900/75 px-2 py-2.5">
+            <p className="text-[11px] text-slate-400">Presenteísmo</p>
+            <p className="mt-0.5 text-sm font-extrabold text-amber-300 tabular-nums">
+              {formatBRL(semanaAtual.totalPresenteismo)}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 3. Mês / Ciclo da Folha */}
+      <section className="rounded-3xl border border-slate-800 bg-[#111827] p-4 shadow-lg space-y-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Wallet className="h-4 w-4 text-amber-400" />
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+              Acumulado do Período
+            </h2>
+          </div>
+
+          <div className="inline-flex rounded-xl border border-slate-700 bg-slate-900 p-0.5">
+            <button
+              type="button"
+              onClick={() => handleModeChange('folha')}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                modo === 'folha'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Ciclo Folha
+            </button>
+            <button
+              type="button"
+              onClick={() => handleModeChange('calendario')}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                modo === 'calendario'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Mês Civil
+            </button>
+          </div>
+        </div>
+
+        {/* Navegação do período */}
+        <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900/80 px-2 py-2">
+          <button
+            type="button"
+            aria-label="Período anterior"
+            onClick={() => handleShiftPeriod(-1)}
+            className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-800 text-slate-200 active:scale-95"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+
+          <div className="text-center">
+            <p className="text-sm font-extrabold text-slate-100">{periodo.label}</p>
+            <p className="text-[11px] font-medium text-amber-300/90 flex items-center justify-center gap-1">
+              <Calendar className="h-3 w-3" />
+              Fechamento da folha: {formatDayMonthBR(periodo.dataFechamento ?? closingPreview)}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            aria-label="Próximo período"
+            onClick={() => handleShiftPeriod(1)}
+            className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-800 text-slate-200 active:scale-95"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Total Geral + Barra de Composição */}
+        <div className="rounded-2xl border border-emerald-500/35 bg-gradient-to-br from-emerald-950/40 to-slate-900 p-4">
+          <div className="text-center">
+            <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+              Total Acumulado ({modo === 'folha' ? 'Ciclo da Folha' : 'Mês Calendário'})
+            </p>
+            <p className="mt-1 text-3xl font-black text-white tabular-nums">
+              {formatBRL(periodo.totalGeral)}
+            </p>
+          </div>
+
+          {periodo.totalGeral > 0 && (
+            <div className="mt-3">
+              <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  style={{ width: `${pctDiarias}%` }}
+                  className="bg-emerald-400"
+                  title={`Diárias (${pctDiarias}%)`}
+                />
+                <div
+                  style={{ width: `${pctPres}%` }}
+                  className="bg-amber-400"
+                  title={`Presenteísmo (${pctPres}%)`}
+                />
+                <div
+                  style={{ width: `${pctCom}%` }}
+                  className="bg-sky-400"
+                  title={`Comissões (${pctCom}%)`}
+                />
+              </div>
+              <div className="mt-1.5 flex justify-between text-[10px] font-bold text-slate-400 tabular-nums">
+                <span className="text-emerald-300">Diárias {pctDiarias}%</span>
+                <span className="text-amber-300">Present. {pctPres}%</span>
+                <span className="text-sky-300">Comissões {pctCom}%</span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Detalhamento */}
+        <div className="space-y-2 text-sm">
+          <div className="flex items-center justify-between rounded-xl bg-slate-900/80 px-3.5 py-2.5">
+            <span className="font-semibold text-slate-300">Diárias Fixas</span>
+            <span className="font-extrabold text-slate-100 tabular-nums">
+              {formatBRL(periodo.totalDiarias)}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between rounded-xl bg-slate-900/80 px-3.5 py-2.5">
+            <div>
+              <span className="font-semibold text-slate-300">Presenteísmo</span>
+              {periodo.totalPresenteismoEmAndamento > 0 && (
+                <p className="text-[11px] text-amber-300">
+                  ({formatBRL(periodo.totalPresenteismoConfirmado)} conf. +{' '}
+                  {formatBRL(periodo.totalPresenteismoEmAndamento)} em aberto)
+                </p>
+              )}
+            </div>
+            <span className="font-extrabold text-amber-300 tabular-nums">
+              {formatBRL(periodo.totalPresenteismo)}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between rounded-xl bg-slate-900/80 px-3.5 py-2.5">
+            <div>
+              <span className="font-semibold text-slate-300">Comissões</span>
+              <p className="text-[11px] text-slate-400 tabular-nums">
+                {periodo.detalhePorValor.length === 0
+                  ? 'Nenhum caminhão'
+                  : periodo.detalhePorValor
+                      .map((d) => `${d.quantidade}× ${formatBRL(d.valor)}`)
+                      .join(' • ')}
+              </p>
+            </div>
+            <span className="font-extrabold text-sky-300 tabular-nums">
+              {formatBRL(periodo.totalComissoes)}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-4 gap-2 pt-1 text-center">
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-2">
+            <div className="flex items-center justify-center gap-1 text-sky-400">
+              <Truck className="h-3.5 w-3.5" />
+              <span className="text-sm font-black tabular-nums">
+                {periodo.totalCaminhoes}
+              </span>
+            </div>
+            <p className="text-[10px] font-semibold text-slate-400">Caminhões</p>
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-2">
+            <p className="text-sm font-black text-emerald-400 tabular-nums">
+              {periodo.diasTrabalhados}
+            </p>
+            <p className="text-[10px] font-semibold text-slate-400">Trab.</p>
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-2">
+            <p className="text-sm font-black text-rose-400 tabular-nums">
+              {periodo.diasFalta}
+            </p>
+            <p className="text-[10px] font-semibold text-slate-400">Faltas</p>
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-2">
+            <p className="text-sm font-black text-indigo-300 tabular-nums">
+              {periodo.diasDesativados}
+            </p>
+            <p className="text-[10px] font-semibold text-slate-400">Folgas</p>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
