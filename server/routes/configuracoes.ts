@@ -1,13 +1,17 @@
 import { Router } from 'express';
 import {
+  getActivePayrollCycleBounds,
   getBrazilTimeHHmm,
   getBrazilTodayStr,
   getOperationalShiftInfo,
-  getPayrollCycleBounds,
   isValidDateStr,
   isValidHHmm,
 } from '../../shared/dates.js';
-import type { BotaoComissaoDTO, CorBotao } from '../../shared/types.js';
+import type {
+  BotaoComissaoDTO,
+  CorBotao,
+  TipoFechamentoFolha,
+} from '../../shared/types.js';
 import { ensureDatabaseConnected } from '../db.js';
 import { ConfiguracaoModel } from '../models/Configuracao.js';
 import { ExpedienteModel } from '../models/Expediente.js';
@@ -137,10 +141,18 @@ configuracoesRouter.put('/', async (req, res, next) => {
       body.metaDiasSemana !== undefined
         ? Math.trunc(Number(body.metaDiasSemana))
         : current.metaDiasSemana;
+    const tipoFechamentoFolha: TipoFechamentoFolha =
+      body.tipoFechamentoFolha !== undefined
+        ? body.tipoFechamentoFolha
+        : current.tipoFechamentoFolha;
     const diaFechamentoFolha =
       body.diaFechamentoFolha !== undefined
         ? Math.trunc(Number(body.diaFechamentoFolha))
         : current.diaFechamentoFolha;
+    const diaSemanaFechamento =
+      body.diaSemanaFechamento !== undefined
+        ? Math.trunc(Number(body.diaSemanaFechamento))
+        : current.diaSemanaFechamento;
     const horarioInicioExpediente =
       body.horarioInicioExpediente !== undefined
         ? String(body.horarioInicioExpediente).trim()
@@ -163,11 +175,30 @@ configuracoesRouter.put('/', async (req, res, next) => {
       return;
     }
     if (
+      tipoFechamentoFolha !== 'mensal' &&
+      tipoFechamentoFolha !== 'semanal'
+    ) {
+      res.status(400).json({
+        error: 'Tipo de fechamento da folha deve ser "mensal" ou "semanal".',
+      });
+      return;
+    }
+    if (
       !Number.isFinite(diaFechamentoFolha) ||
       diaFechamentoFolha < 1 ||
       diaFechamentoFolha > 31
     ) {
       res.status(400).json({ error: 'Dia de fechamento da folha deve ser entre 1 e 31.' });
+      return;
+    }
+    if (
+      !Number.isFinite(diaSemanaFechamento) ||
+      diaSemanaFechamento < 1 ||
+      diaSemanaFechamento > 7
+    ) {
+      res.status(400).json({
+        error: 'Dia da semana para fechamento deve ser entre 1 (Segunda) e 7 (Domingo).',
+      });
       return;
     }
     if (!isValidHHmm(horarioInicioExpediente) || !isValidHHmm(horarioFimExpediente)) {
@@ -201,7 +232,9 @@ configuracoesRouter.put('/', async (req, res, next) => {
           presenteismoAtivo,
           valorPresenteismo,
           metaDiasSemana,
+          tipoFechamentoFolha,
           diaFechamentoFolha,
+          diaSemanaFechamento,
           horarioInicioExpediente,
           horarioFimExpediente,
           botoesComissao,
@@ -234,10 +267,7 @@ configuracoesRouter.put('/', async (req, res, next) => {
 
     // Opcionalmente atualiza diária dos dias já trabalhados no ciclo atual
     if (body.aplicarDiariaNoCicloAtual === true) {
-      const cycle = getPayrollCycleBounds(
-        turno.operationalDate,
-        mapped.diaFechamentoFolha
-      );
+      const cycle = getActivePayrollCycleBounds(turno.operationalDate, mapped);
       await ExpedienteModel.updateMany(
         {
           userId,

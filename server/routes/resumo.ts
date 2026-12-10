@@ -4,14 +4,15 @@ import {
   addDays,
   formatDateStr,
   formatShortDateBR,
+  getActivePayrollCycleBounds,
   getBrazilTimeHHmm,
   getBrazilTodayStr,
   getCalendarMonthBounds,
-  getClosingDateForMonth,
+  getClosingDatesInMonth,
   getDaysInMonth,
   getOperationalShiftInfo,
-  getPayrollCycleBounds,
   getWeekStart,
+  isPayrollClosingDateByConfig,
   isValidDateStr,
   isValidHHmm,
   parseDateStr,
@@ -85,21 +86,21 @@ resumoRouter.get('/resumo', async (req, res, next) => {
     let label: string;
 
     if (modo === 'folha') {
-      const cycle = getPayrollCycleBounds(refData, config.diaFechamentoFolha);
+      const cycle = getActivePayrollCycleBounds(refData, config);
       inicio = cycle.inicio;
       fim = cycle.fim;
       dataFechamento = cycle.dataFechamento;
-      label = `Ciclo ${formatShortDateBR(inicio)} a ${formatShortDateBR(fim)}`;
+      label =
+        config.tipoFechamentoFolha === 'semanal'
+          ? `Folha Semanal • ${formatShortDateBR(inicio)} a ${formatShortDateBR(fim)}`
+          : `Ciclo ${formatShortDateBR(inicio)} a ${formatShortDateBR(fim)}`;
     } else {
       const { year, month } = parseDateStr(refData);
       const bounds = getCalendarMonthBounds(year, month);
       inicio = bounds.inicio;
       fim = bounds.fim;
-      dataFechamento = getClosingDateForMonth(
-        year,
-        month,
-        config.diaFechamentoFolha
-      );
+      const closingDates = getClosingDatesInMonth(year, month, config);
+      dataFechamento = closingDates[0] ?? null;
       label = `${MONTH_NAMES_PT[month - 1]} ${year}`;
     }
 
@@ -266,11 +267,8 @@ resumoRouter.get('/calendario', async (req, res, next) => {
       camStatsByDate.set(c.data, prev);
     }
 
-    const dataFechamentoNoMes = getClosingDateForMonth(
-      ano,
-      mes,
-      config.diaFechamentoFolha
-    );
+    const datasFechamentoNoMes = getClosingDatesInMonth(ano, mes, config);
+    const dataFechamentoNoMes = datasFechamentoNoMes[0] ?? '';
     const totalDays = getDaysInMonth(ano, mes);
     const dias: CalendarioDiaDTO[] = [];
 
@@ -295,15 +293,18 @@ resumoRouter.get('/calendario', async (req, res, next) => {
         quantidadeCaminhoes: camStat.count,
         totalDia: diariaBase + presenteismoDia + camStat.total,
         ehHoje: data === hojeData,
-        ehFechamentoFolha: data === dataFechamentoNoMes,
+        ehFechamentoFolha: isPayrollClosingDateByConfig(data, config),
       });
     }
 
     const response: CalendarioMesResponse = {
       ano,
       mes,
+      tipoFechamentoFolha: config.tipoFechamentoFolha,
       diaFechamentoFolha: config.diaFechamentoFolha,
+      diaSemanaFechamento: config.diaSemanaFechamento,
       dataFechamentoNoMes,
+      datasFechamentoNoMes,
       dias,
     };
 

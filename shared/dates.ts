@@ -1,8 +1,23 @@
-import type { AnaliseTurnoDTO, TurnoInfoDTO } from './types.js';
+import type { AnaliseTurnoDTO, ConfiguracaoDTO, TurnoInfoDTO } from './types.js';
 
 const BRAZIL_TZ = 'America/Sao_Paulo';
 
 export const SHORT_WEEKDAY_LABELS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'] as const;
+
+export const WEEKDAY_FULL_LABELS_ISO = [
+  'Segunda-feira',
+  'Terça-feira',
+  'Quarta-feira',
+  'Quinta-feira',
+  'Sexta-feira',
+  'Sábado',
+  'Domingo',
+] as const;
+
+export function getWeekdayLabelISO(isoDay: number, short = false): string {
+  const idx = Math.max(1, Math.min(7, Math.trunc(isoDay || 1))) - 1;
+  return short ? SHORT_WEEKDAY_LABELS[idx] : WEEKDAY_FULL_LABELS_ISO[idx];
+}
 
 export const MONTH_NAMES_PT = [
   'Janeiro',
@@ -348,6 +363,115 @@ export function shiftPayrollCycle(
   const shifted = shiftYearMonth(current.mesReferencia.year, current.mesReferencia.month, deltaMonths);
   const closingTarget = getClosingDateForMonth(shifted.year, shifted.month, diaFechamentoFolha);
   return getPayrollCycleBounds(closingTarget, diaFechamentoFolha);
+}
+
+export interface WeeklyPayrollCycleBounds {
+  inicio: string;
+  fim: string;
+  dataFechamento: string;
+}
+
+/**
+ * Calcula os limites do ciclo semanal de 7 dias que termina no dia da semana configurado
+ * (`diaSemanaFechamento`: 1=Seg .. 7=Dom).
+ * Ex.: fechamento Sábado (6) para Quinta 10/12 -> 06/12 (Dom) até 12/12 (Sáb).
+ */
+export function getWeeklyPayrollCycleBounds(
+  refDateStr: string,
+  diaSemanaFechamento: number
+): WeeklyPayrollCycleBounds {
+  const targetIso = Math.max(1, Math.min(7, Math.trunc(diaSemanaFechamento || 6)));
+  const isoDay = getDayOfWeekISO(refDateStr);
+  const deltaToClosing = (targetIso - isoDay + 7) % 7;
+  const fim = addDays(refDateStr, deltaToClosing);
+  const inicio = addDays(fim, -6);
+  return {
+    inicio,
+    fim,
+    dataFechamento: fim,
+  };
+}
+
+type PayrollClosingConfig = Pick<
+  ConfiguracaoDTO,
+  'tipoFechamentoFolha' | 'diaFechamentoFolha' | 'diaSemanaFechamento'
+>;
+
+export function getActivePayrollCycleBounds(
+  refDateStr: string,
+  config: PayrollClosingConfig
+): { inicio: string; fim: string; dataFechamento: string } {
+  if (config.tipoFechamentoFolha === 'semanal') {
+    return getWeeklyPayrollCycleBounds(refDateStr, config.diaSemanaFechamento);
+  }
+  const monthly = getPayrollCycleBounds(refDateStr, config.diaFechamentoFolha);
+  return {
+    inicio: monthly.inicio,
+    fim: monthly.fim,
+    dataFechamento: monthly.dataFechamento,
+  };
+}
+
+export function shiftActivePayrollCycle(
+  refDateStr: string,
+  config: PayrollClosingConfig,
+  delta: number
+): { inicio: string; fim: string; dataFechamento: string } {
+  if (config.tipoFechamentoFolha === 'semanal') {
+    const current = getWeeklyPayrollCycleBounds(
+      refDateStr,
+      config.diaSemanaFechamento
+    );
+    const shiftedClosing = addDays(current.fim, delta * 7);
+    return getWeeklyPayrollCycleBounds(
+      shiftedClosing,
+      config.diaSemanaFechamento
+    );
+  }
+  const shifted = shiftPayrollCycle(refDateStr, config.diaFechamentoFolha, delta);
+  return {
+    inicio: shifted.inicio,
+    fim: shifted.fim,
+    dataFechamento: shifted.dataFechamento,
+  };
+}
+
+export function isPayrollClosingDateByConfig(
+  dateStr: string,
+  config: PayrollClosingConfig
+): boolean {
+  if (config.tipoFechamentoFolha === 'semanal') {
+    const targetIso = Math.max(
+      1,
+      Math.min(7, Math.trunc(config.diaSemanaFechamento || 6))
+    );
+    return getDayOfWeekISO(dateStr) === targetIso;
+  }
+  return isPayrollClosingDate(dateStr, config.diaFechamentoFolha);
+}
+
+export function getClosingDatesInMonth(
+  year: number,
+  month1to12: number,
+  config: PayrollClosingConfig
+): string[] {
+  if (config.tipoFechamentoFolha === 'semanal') {
+    const targetIso = Math.max(
+      1,
+      Math.min(7, Math.trunc(config.diaSemanaFechamento || 6))
+    );
+    const totalDays = getDaysInMonth(year, month1to12);
+    const matches: string[] = [];
+    for (let day = 1; day <= totalDays; day += 1) {
+      const dateStr = formatDateStr(year, month1to12, day);
+      if (getDayOfWeekISO(dateStr) === targetIso) {
+        matches.push(dateStr);
+      }
+    }
+    return matches;
+  }
+
+  return [getClosingDateForMonth(year, month1to12, config.diaFechamentoFolha)];
 }
 
 export function formatShortDateBR(dateStr: string): string {

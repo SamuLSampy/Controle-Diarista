@@ -15,6 +15,7 @@ import {
   MONTH_NAMES_PT,
   formatDateStr,
   getDayOfWeekISO,
+  getWeekdayLabelISO,
   parseDateStr,
   shiftYearMonth,
 } from '../../shared/dates';
@@ -334,7 +335,9 @@ export function HistoricoView({
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#222222] bg-black px-3 py-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-medium text-amber-400">
               <CalendarCheck className="h-3.5 w-3.5" />
-              Fechamento de Folha: {formatDayMonthBR(calendario.dataFechamentoNoMes)}
+              {calendario.tipoFechamentoFolha === 'semanal'
+                ? `Fechamento Semanal: ${getWeekdayLabelISO(calendario.diaSemanaFechamento)}`
+                : `Fechamento de Folha: ${formatDayMonthBR(calendario.dataFechamentoNoMes)}`}
             </span>
             <div className="flex flex-wrap items-center gap-2.5 text-[10px] font-medium text-[#A1A1A1]">
               <span className="inline-flex items-center gap-1">

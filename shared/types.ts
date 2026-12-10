@@ -26,6 +26,8 @@ export interface BotaoComissaoDTO {
   caixasMax: number | null;
 }
 
+export type TipoFechamentoFolha = 'mensal' | 'semanal';
+
 export interface ConfiguracaoDTO {
   nomeTurno: string;
   configuracaoInicialConcluida: boolean;
@@ -33,7 +35,9 @@ export interface ConfiguracaoDTO {
   presenteismoAtivo: boolean;
   valorPresenteismo: number;
   metaDiasSemana: number;
+  tipoFechamentoFolha: TipoFechamentoFolha;
   diaFechamentoFolha: number;
+  diaSemanaFechamento: number; // 1=Seg .. 7=Dom
   horarioInicioExpediente: string; // HH:mm
   horarioFimExpediente: string; // HH:mm
   botoesComissao: BotaoComissaoDTO[];
@@ -195,8 +199,11 @@ export interface CalendarioDiaDTO {
 export interface CalendarioMesResponse {
   ano: number;
   mes: number; // 1..12
+  tipoFechamentoFolha: TipoFechamentoFolha;
   diaFechamentoFolha: number;
+  diaSemanaFechamento: number;
   dataFechamentoNoMes: string;
+  datasFechamentoNoMes: string[];
   dias: CalendarioDiaDTO[];
 }
 

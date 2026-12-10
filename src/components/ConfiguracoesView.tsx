@@ -18,9 +18,11 @@ import {
   User,
 } from 'lucide-react';
 import {
+  SHORT_WEEKDAY_LABELS,
   analisarTurno,
+  getActivePayrollCycleBounds,
   getOperationalShiftInfo,
-  getPayrollCycleBounds,
+  getWeekdayLabelISO,
 } from '../../shared/dates';
 import { DEFAULT_BOTOES_COMISSAO } from '../../shared/finance';
 import type {
@@ -29,6 +31,7 @@ import type {
   ConfiguracaoDTO,
   CorBotao,
   HealthResponse,
+  TipoFechamentoFolha,
 } from '../../shared/types';
 import { usePwaInstall } from '../hooks/usePwaInstall';
 import { api } from '../lib/api';
@@ -68,7 +71,9 @@ export function ConfiguracoesView({
   const [presenteismoAtivo, setPresenteismoAtivo] = useState(true);
   const [valorPresenteismo, setValorPresenteismo] = useState('10');
   const [metaDiasSemana, setMetaDiasSemana] = useState('6');
+  const [tipoFechamento, setTipoFechamento] = useState<TipoFechamentoFolha>('mensal');
   const [diaFechamentoFolha, setDiaFechamentoFolha] = useState('20');
+  const [diaSemanaFechamento, setDiaSemanaFechamento] = useState(6);
   const [horarioInicio, setHorarioInicio] = useState('22:00');
   const [horarioFim, setHorarioFim] = useState('06:00');
   const [botoes, setBotoes] = useState<BotaoComissaoDTO[]>(DEFAULT_BOTOES_COMISSAO);
@@ -96,7 +101,9 @@ export function ConfiguracoesView({
       setPresenteismoAtivo(config.presenteismoAtivo);
       setValorPresenteismo(String(config.valorPresenteismo));
       setMetaDiasSemana(String(config.metaDiasSemana));
+      setTipoFechamento(config.tipoFechamentoFolha || 'mensal');
       setDiaFechamentoFolha(String(config.diaFechamentoFolha));
+      setDiaSemanaFechamento(config.diaSemanaFechamento || 6);
       setHorarioInicio(config.horarioInicioExpediente || '22:00');
       setHorarioFim(config.horarioFimExpediente || '06:00');
       setBotoes(config.botoesComissao);
@@ -144,7 +151,9 @@ export function ConfiguracoesView({
         presenteismoAtivo,
         valorPresenteismo: Number(valorPresenteismo),
         metaDiasSemana: Math.trunc(Number(metaDiasSemana)),
+        tipoFechamentoFolha: tipoFechamento,
         diaFechamentoFolha: Math.trunc(Number(diaFechamentoFolha)),
+        diaSemanaFechamento,
         horarioInicioExpediente: horarioInicio,
         horarioFimExpediente: horarioFim,
         botoesComissao: nextBotoes,
@@ -254,10 +263,11 @@ export function ConfiguracoesView({
     horarioInicio,
     horarioFim
   );
-  const previewCycle = getPayrollCycleBounds(
-    shiftPreview.operationalDate,
-    closingDayNum
-  );
+  const previewCycle = getActivePayrollCycleBounds(shiftPreview.operationalDate, {
+    tipoFechamentoFolha: tipoFechamento,
+    diaFechamentoFolha: closingDayNum,
+    diaSemanaFechamento,
+  });
   const analiseTurno = analisarTurno(horarioInicio, horarioFim);
   const overnight = analiseTurno.isOvernight;
   const diariaChanged =
@@ -405,11 +415,38 @@ export function ConfiguracoesView({
 
         {/* Salário Diário, Presenteísmo e Fechamento */}
         <section className="rounded-xl border border-[#1F1F1F] bg-[#0A0A0A] p-4 space-y-4">
-          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
-            Salário, Presenteísmo e Folha
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
+              Salário, Presenteísmo e Folha
+            </h2>
 
-          <div className="grid grid-cols-2 gap-3">
+            <div className="inline-flex rounded-lg border border-[#262626] bg-black p-0.5">
+              <button
+                type="button"
+                onClick={() => setTipoFechamento('mensal')}
+                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                  tipoFechamento === 'mensal'
+                    ? 'bg-white text-black'
+                    : 'text-[#888888] hover:text-white'
+                }`}
+              >
+                Mensal
+              </button>
+              <button
+                type="button"
+                onClick={() => setTipoFechamento('semanal')}
+                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                  tipoFechamento === 'semanal'
+                    ? 'bg-white text-black'
+                    : 'text-[#888888] hover:text-white'
+                }`}
+              >
+                Semanal
+              </button>
+            </div>
+          </div>
+
+          <div className={tipoFechamento === 'mensal' ? 'grid grid-cols-2 gap-3' : ''}>
             <div>
               <label
                 htmlFor="cfg-diaria"
@@ -429,25 +466,55 @@ export function ConfiguracoesView({
               />
             </div>
 
-            <div>
-              <label
-                htmlFor="cfg-fechamento"
-                className="mb-1.5 block text-xs font-medium text-[#A1A1A1]"
-              >
-                Dia Fechamento Folha
-              </label>
-              <input
-                id="cfg-fechamento"
-                type="number"
-                min={1}
-                max={31}
-                required
-                value={diaFechamentoFolha}
-                onChange={(e) => setDiaFechamentoFolha(e.target.value)}
-                className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-base font-bold text-white tabular-nums focus:border-white/50 focus:outline-none"
-              />
-            </div>
+            {tipoFechamento === 'mensal' && (
+              <div>
+                <label
+                  htmlFor="cfg-fechamento"
+                  className="mb-1.5 block text-xs font-medium text-[#A1A1A1]"
+                >
+                  Dia Fechamento Folha
+                </label>
+                <input
+                  id="cfg-fechamento"
+                  type="number"
+                  min={1}
+                  max={31}
+                  required
+                  value={diaFechamentoFolha}
+                  onChange={(e) => setDiaFechamentoFolha(e.target.value)}
+                  className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-base font-bold text-white tabular-nums focus:border-white/50 focus:outline-none"
+                />
+              </div>
+            )}
           </div>
+
+          {tipoFechamento === 'semanal' && (
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[#A1A1A1]">
+                Dia da Semana do Fechamento
+              </label>
+              <div className="grid grid-cols-7 gap-1.5">
+                {SHORT_WEEKDAY_LABELS.map((lbl, idx) => {
+                  const iso = idx + 1;
+                  const active = diaSemanaFechamento === iso;
+                  return (
+                    <button
+                      key={lbl}
+                      type="button"
+                      onClick={() => setDiaSemanaFechamento(iso)}
+                      className={`rounded-lg border py-2 text-xs font-semibold transition ${
+                        active
+                          ? 'border-white bg-white text-black'
+                          : 'border-[#262626] bg-black text-[#888888] hover:text-white'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {diariaChanged && (
             <label className="flex items-start gap-2.5 rounded-lg border border-[#2A2A2A] bg-black p-3 text-xs text-[#EDEDED]">
@@ -543,7 +610,9 @@ export function ConfiguracoesView({
 
           <div className="rounded-lg border border-[#1F1F1F] bg-black p-3 text-xs">
             <p className="font-semibold text-amber-400">
-              Ciclo vigente com fechamento dia {closingDayNum}:
+              {tipoFechamento === 'semanal'
+                ? `Ciclo semanal (fecha toda ${getWeekdayLabelISO(diaSemanaFechamento)}):`
+                : `Ciclo mensal (fecha dia ${closingDayNum}):`}
             </p>
             <p className="mt-0.5 text-[#888888] tabular-nums">
               {formatDayMonthBR(previewCycle.inicio)} até{' '}

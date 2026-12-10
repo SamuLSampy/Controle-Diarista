@@ -1,6 +1,6 @@
 import mongoose, { Schema } from 'mongoose';
 import { DEFAULT_BOTOES_COMISSAO } from '../../shared/finance.js';
-import type { BotaoComissaoDTO } from '../../shared/types.js';
+import type { BotaoComissaoDTO, TipoFechamentoFolha } from '../../shared/types.js';
 
 export interface ConfiguracaoDoc {
   userId: string;
@@ -11,7 +11,9 @@ export interface ConfiguracaoDoc {
   presenteismoAtivo: boolean;
   valorPresenteismo: number;
   metaDiasSemana: number;
+  tipoFechamentoFolha: TipoFechamentoFolha;
   diaFechamentoFolha: number;
+  diaSemanaFechamento: number;
   horarioInicioExpediente: string;
   horarioFimExpediente: string;
   botoesComissao: BotaoComissaoDTO[];
@@ -46,7 +48,14 @@ const ConfiguracaoSchema = new Schema<ConfiguracaoDoc>(
     presenteismoAtivo: { type: Boolean, required: true, default: true },
     valorPresenteismo: { type: Number, required: true, default: 10, min: 0 },
     metaDiasSemana: { type: Number, required: true, default: 6, min: 1, max: 7 },
+    tipoFechamentoFolha: {
+      type: String,
+      enum: ['mensal', 'semanal'],
+      required: true,
+      default: 'mensal',
+    },
     diaFechamentoFolha: { type: Number, required: true, default: 20, min: 1, max: 31 },
+    diaSemanaFechamento: { type: Number, required: true, default: 6, min: 1, max: 7 },
     horarioInicioExpediente: { type: String, required: true, default: '22:00' },
     horarioFimExpediente: { type: String, required: true, default: '06:00' },
     botoesComissao: {

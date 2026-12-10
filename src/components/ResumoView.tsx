@@ -11,8 +11,9 @@ import {
 import {
   formatDateStr,
   getClosingDateForMonth,
+  getWeekdayLabelISO,
   parseDateStr,
-  shiftPayrollCycle,
+  shiftActivePayrollCycle,
   shiftYearMonth,
 } from '../../shared/dates';
 import type { ModoPeriodo, ResumoCompletoResponse } from '../../shared/types';
@@ -60,11 +61,7 @@ export function ResumoView({
   const handleShiftPeriod = (delta: number) => {
     if (!resumo) return;
     if (modo === 'folha') {
-      const shifted = shiftPayrollCycle(
-        referencia,
-        resumo.config.diaFechamentoFolha,
-        delta
-      );
+      const shifted = shiftActivePayrollCycle(referencia, resumo.config, delta);
       setReferencia(shifted.dataFechamento);
     } else {
       const { year, month } = parseDateStr(referencia);
@@ -229,7 +226,9 @@ export function ResumoView({
                   : 'text-[#888888] hover:text-white'
               }`}
             >
-              Ciclo Folha
+              {config.tipoFechamentoFolha === 'semanal'
+                ? 'Folha Semanal'
+                : 'Ciclo Folha'}
             </button>
             <button
               type="button"
@@ -260,7 +259,14 @@ export function ResumoView({
             <p className="text-sm font-semibold text-white">{periodo.label}</p>
             <p className="flex items-center justify-center gap-1 text-[11px] text-[#888888]">
               <Calendar className="h-3 w-3 text-amber-400" />
-              Fechamento da folha: {formatDayMonthBR(periodo.dataFechamento ?? closingPreview)}
+              {config.tipoFechamentoFolha === 'semanal'
+                ? `Fechamento semanal: ${getWeekdayLabelISO(
+                    config.diaSemanaFechamento,
+                    true
+                  )}, ${formatDayMonthBR(periodo.dataFechamento ?? closingPreview)}`
+                : `Fechamento da folha: ${formatDayMonthBR(
+                    periodo.dataFechamento ?? closingPreview
+                  )}`}
             </p>
           </div>
 
@@ -278,7 +284,13 @@ export function ResumoView({
         <div className="rounded-xl border border-[#262626] bg-gradient-to-b from-[#121212] to-black p-4">
           <div className="text-center">
             <p className="text-[11px] font-semibold uppercase tracking-widest text-[#888888]">
-              Total Acumulado ({modo === 'folha' ? 'Ciclo da Folha' : 'Mês Calendário'})
+              Total Acumulado (
+              {modo === 'folha'
+                ? config.tipoFechamentoFolha === 'semanal'
+                  ? 'Folha Semanal'
+                  : 'Ciclo da Folha'
+                : 'Mês Calendário'}
+              )
             </p>
             <p className="mt-1 text-3xl font-extrabold tracking-tight text-white tabular-nums">
               {formatBRL(periodo.totalGeral)}

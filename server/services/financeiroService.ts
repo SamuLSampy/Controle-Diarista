@@ -3,7 +3,7 @@ import {
   getBrazilTodayStr,
   getOperationalShiftInfo,
   getWeekStart,
-  isPayrollClosingDate,
+  isPayrollClosingDateByConfig,
 } from '../../shared/dates.js';
 import {
   DEFAULT_BOTOES_COMISSAO,
@@ -20,6 +20,7 @@ import type {
   ExpedienteDetalheResponse,
   StatusExpediente,
   StatusPresenteismo,
+  TipoFechamentoFolha,
   WeekPresenteismoDTO,
 } from '../../shared/types.js';
 import { CaminhaoModel } from '../models/Caminhao.js';
@@ -33,7 +34,9 @@ export function mapConfigDoc(doc: {
   presenteismoAtivo?: boolean;
   valorPresenteismo: number;
   metaDiasSemana: number;
+  tipoFechamentoFolha?: TipoFechamentoFolha;
   diaFechamentoFolha: number;
+  diaSemanaFechamento?: number;
   horarioInicioExpediente?: string;
   horarioFimExpediente?: string;
   botoesComissao?: BotaoComissaoDTO[];
@@ -65,7 +68,10 @@ export function mapConfigDoc(doc: {
     presenteismoAtivo: doc.presenteismoAtivo ?? true,
     valorPresenteismo: Number(doc.valorPresenteismo),
     metaDiasSemana: Number(doc.metaDiasSemana),
+    tipoFechamentoFolha:
+      doc.tipoFechamentoFolha === 'semanal' ? 'semanal' : 'mensal',
     diaFechamentoFolha: Number(doc.diaFechamentoFolha),
+    diaSemanaFechamento: Number(doc.diaSemanaFechamento) || 6,
     horarioInicioExpediente: doc.horarioInicioExpediente || '22:00',
     horarioFimExpediente: doc.horarioFimExpediente || '06:00',
     botoesComissao: botoes,
@@ -252,7 +258,7 @@ export async function carregarDetalheDia(
 
   return {
     data,
-    ehFechamentoFolha: isPayrollClosingDate(data, config.diaFechamentoFolha),
+    ehFechamentoFolha: isPayrollClosingDateByConfig(data, config),
     turnoInfo,
     config,
     expediente,

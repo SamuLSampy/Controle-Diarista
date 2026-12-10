@@ -4,9 +4,13 @@ import {
   analisarTurno,
   computeTruckRecordedAt,
   getCalendarMonthBounds,
+  getClosingDatesInMonth,
   getOperationalShiftInfo,
   getPayrollCycleBounds,
   getWeekStart,
+  getWeeklyPayrollCycleBounds,
+  isPayrollClosingDateByConfig,
+  shiftActivePayrollCycle,
 } from '../shared/dates.js';
 import {
   DEFAULT_CONFIG,
@@ -247,6 +251,67 @@ test('ciclo de folha e clamp de dia 31 em fevereiro', () => {
   const febCycle = getPayrollCycleBounds('2026-02-15', 31);
   assert.equal(febCycle.inicio, '2026-02-01');
   assert.equal(febCycle.fim, '2026-02-28');
+});
+
+test('fechamento semanal: limites, navegação e marcação no calendário', () => {
+  // 2026-12-10 é Quinta-feira (ISO 4)
+  // Fechamento Sábado (6) -> 06/12 (Dom) a 12/12 (Sáb)
+  const satBounds = getWeeklyPayrollCycleBounds('2026-12-10', 6);
+  assert.equal(satBounds.inicio, '2026-12-06');
+  assert.equal(satBounds.fim, '2026-12-12');
+  assert.equal(satBounds.dataFechamento, '2026-12-12');
+
+  // No próprio dia do fechamento (Sáb 12/12) continua no mesmo ciclo; no dia seguinte (Dom 13/12) vira o próximo!
+  const onClosing = getWeeklyPayrollCycleBounds('2026-12-12', 6);
+  assert.equal(onClosing.inicio, '2026-12-06');
+  assert.equal(onClosing.fim, '2026-12-12');
+
+  const dayAfter = getWeeklyPayrollCycleBounds('2026-12-13', 6);
+  assert.equal(dayAfter.inicio, '2026-12-13');
+  assert.equal(dayAfter.fim, '2026-12-19');
+
+  // Fechamento Sexta-feira (5) e Domingo (7)
+  const friBounds = getWeeklyPayrollCycleBounds('2026-12-10', 5);
+  assert.equal(friBounds.inicio, '2026-12-05');
+  assert.equal(friBounds.fim, '2026-12-11');
+
+  const sunBounds = getWeeklyPayrollCycleBounds('2026-12-10', 7);
+  assert.equal(sunBounds.inicio, '2026-12-07');
+  assert.equal(sunBounds.fim, '2026-12-13');
+
+  // Navegação anterior/próxima semana e mês
+  const cfgSemanal = {
+    tipoFechamentoFolha: 'semanal' as const,
+    diaFechamentoFolha: 20,
+    diaSemanaFechamento: 6,
+  };
+  const prevWeek = shiftActivePayrollCycle('2026-12-10', cfgSemanal, -1);
+  assert.equal(prevWeek.inicio, '2026-11-29');
+  assert.equal(prevWeek.fim, '2026-12-05');
+
+  const nextWeek = shiftActivePayrollCycle('2026-12-10', cfgSemanal, 1);
+  assert.equal(nextWeek.inicio, '2026-12-13');
+  assert.equal(nextWeek.fim, '2026-12-19');
+
+  const cfgMensal = {
+    tipoFechamentoFolha: 'mensal' as const,
+    diaFechamentoFolha: 20,
+    diaSemanaFechamento: 6,
+  };
+  const prevMonth = shiftActivePayrollCycle('2026-12-10', cfgMensal, -1);
+  assert.equal(prevMonth.inicio, '2026-10-21');
+  assert.equal(prevMonth.fim, '2026-11-20');
+
+  // Todos os sábados de Dezembro 2026 marcados no calendário (05, 12, 19, 26)
+  const closingDec = getClosingDatesInMonth(2026, 12, cfgSemanal);
+  assert.deepEqual(closingDec, [
+    '2026-12-05',
+    '2026-12-12',
+    '2026-12-19',
+    '2026-12-26',
+  ]);
+  assert.equal(isPayrollClosingDateByConfig('2026-12-12', cfgSemanal), true);
+  assert.equal(isPayrollClosingDateByConfig('2026-12-11', cfgSemanal), false);
 });
 
 test('calcularResumoPeriodo conta dias desativados sem contar como falta e soma só dias do ciclo', () => {

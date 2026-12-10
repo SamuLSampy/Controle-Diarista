@@ -7,9 +7,19 @@ import {
   Sun,
   User,
 } from 'lucide-react';
-import { analisarTurno } from '../../shared/dates';
-import type { AuthMeResponse, ConfiguracaoDTO } from '../../shared/types';
+import {
+  SHORT_WEEKDAY_LABELS,
+  analisarTurno,
+  getActivePayrollCycleBounds,
+  getWeekdayLabelISO,
+} from '../../shared/dates';
+import type {
+  AuthMeResponse,
+  ConfiguracaoDTO,
+  TipoFechamentoFolha,
+} from '../../shared/types';
 import { api } from '../lib/api';
+import { formatDayMonthBR, getLocalTodayStr } from '../lib/format';
 
 interface OnboardingSetupProps {
   initialConfig: ConfiguracaoDTO;
@@ -46,13 +56,24 @@ export function OnboardingSetup({
   const [valorPresenteismo, setValorPresenteismo] = useState(
     String(initialConfig.valorPresenteismo)
   );
+  const [tipoFechamento, setTipoFechamento] = useState<TipoFechamentoFolha>(
+    initialConfig.tipoFechamentoFolha || 'mensal'
+  );
   const [diaFechamentoFolha, setDiaFechamentoFolha] = useState(
     String(initialConfig.diaFechamentoFolha)
+  );
+  const [diaSemanaFechamento, setDiaSemanaFechamento] = useState(
+    initialConfig.diaSemanaFechamento || 6
   );
   const [saving, setSaving] = useState(false);
 
   const analise = analisarTurno(horarioInicio, horarioFim);
   const canSubmit = nomeTurno.trim().length > 0 && analise.valido && !saving;
+  const previewCycle = getActivePayrollCycleBounds(getLocalTodayStr(), {
+    tipoFechamentoFolha: tipoFechamento,
+    diaFechamentoFolha: Math.max(1, Math.min(31, Math.trunc(Number(diaFechamentoFolha) || 20))),
+    diaSemanaFechamento,
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,10 +87,12 @@ export function OnboardingSetup({
         horarioFimExpediente: horarioFim,
         valorDiaria: Number(valorDiaria) || 120,
         valorPresenteismo: Number(valorPresenteismo) || 10,
+        tipoFechamentoFolha: tipoFechamento,
         diaFechamentoFolha: Math.max(
           1,
           Math.min(31, Math.trunc(Number(diaFechamentoFolha) || 20))
         ),
+        diaSemanaFechamento,
         configuracaoInicialConcluida: true,
       });
       onNotify('success', 'Expediente configurado! Bom trabalho.');
@@ -281,13 +304,40 @@ export function OnboardingSetup({
             )}
           </section>
 
-          {/* Bloco 2: Valores Iniciais */}
-          <section className="rounded-xl border border-[#1F1F1F] bg-[#0A0A0A] p-4 space-y-3">
-            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
-              2. Valores e Fechamento (Editável depois)
-            </h2>
+          {/* Bloco 2: Valores e Fechamento */}
+          <section className="rounded-xl border border-[#1F1F1F] bg-[#0A0A0A] p-4 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
+                2. Valores e Fechamento
+              </h2>
 
-            <div className="grid grid-cols-3 gap-2.5">
+              <div className="inline-flex rounded-lg border border-[#262626] bg-black p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setTipoFechamento('mensal')}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                    tipoFechamento === 'mensal'
+                      ? 'bg-white text-black'
+                      : 'text-[#888888] hover:text-white'
+                  }`}
+                >
+                  Mensal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTipoFechamento('semanal')}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                    tipoFechamento === 'semanal'
+                      ? 'bg-white text-black'
+                      : 'text-[#888888] hover:text-white'
+                  }`}
+                >
+                  Semanal
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label
                   htmlFor="ob-diaria"
@@ -312,7 +362,7 @@ export function OnboardingSetup({
                   htmlFor="ob-pres"
                   className="mb-1 block text-[11px] font-medium text-[#A1A1A1]"
                 >
-                  Present. (R$)
+                  Presenteísmo (R$)
                 </label>
                 <input
                   id="ob-pres"
@@ -325,13 +375,15 @@ export function OnboardingSetup({
                   className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-sm font-bold text-white tabular-nums focus:border-white/50 focus:outline-none"
                 />
               </div>
+            </div>
 
+            {tipoFechamento === 'mensal' ? (
               <div>
                 <label
                   htmlFor="ob-fech"
                   className="mb-1 block text-[11px] font-medium text-[#A1A1A1]"
                 >
-                  Fecham. (Dia)
+                  Dia do Fechamento Mensal (1 a 31)
                 </label>
                 <input
                   id="ob-fech"
@@ -344,7 +396,44 @@ export function OnboardingSetup({
                   className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-sm font-bold text-white tabular-nums focus:border-white/50 focus:outline-none"
                 />
               </div>
-            </div>
+            ) : (
+              <div>
+                <label className="mb-1.5 block text-[11px] font-medium text-[#A1A1A1]">
+                  Dia da Semana do Fechamento
+                </label>
+                <div className="grid grid-cols-7 gap-1">
+                  {SHORT_WEEKDAY_LABELS.map((lbl, idx) => {
+                    const iso = idx + 1;
+                    const active = diaSemanaFechamento === iso;
+                    return (
+                      <button
+                        key={lbl}
+                        type="button"
+                        onClick={() => setDiaSemanaFechamento(iso)}
+                        className={`rounded-lg border py-2 text-[11px] font-semibold transition ${
+                          active
+                            ? 'border-white bg-white text-black'
+                            : 'border-[#242424] bg-black text-[#888888] hover:text-white'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <p className="rounded-lg border border-[#1F1F1F] bg-black px-3 py-2 text-[11px] text-[#888888] tabular-nums">
+              <span className="font-semibold text-amber-400">
+                {tipoFechamento === 'semanal'
+                  ? `Fecha toda ${getWeekdayLabelISO(diaSemanaFechamento)}`
+                  : `Fecha todo dia ${Math.max(1, Math.min(31, Math.trunc(Number(diaFechamentoFolha) || 20)))}`}
+                :
+              </span>{' '}
+              ciclo atual de <strong className="text-white">{formatDayMonthBR(previewCycle.inicio)}</strong> até{' '}
+              <strong className="text-white">{formatDayMonthBR(previewCycle.fim)}</strong>
+            </p>
           </section>
 
           <button
