@@ -1,14 +1,10 @@
 import mongoose from 'mongoose';
 import type { HealthResponse } from '../shared/types.js';
-import { CaminhaoModel } from './models/Caminhao.js';
-import { ConfiguracaoModel } from './models/Configuracao.js';
-import { ExpedienteModel } from './models/Expediente.js';
 
 const DEFAULT_DB_NAME = 'controle_diarista';
 
 let lastError: string | null = null;
 let connectPromise: Promise<typeof mongoose> | null = null;
-let migrationPromise: Promise<void> | null = null;
 
 function mapReadyState(state: number): HealthResponse['dbState'] {
   switch (state) {
@@ -23,64 +19,8 @@ function mapReadyState(state: number): HealthResponse['dbState'] {
   }
 }
 
-async function safeDropIndex(
-  model: mongoose.Model<any>,
-  indexName: string
-): Promise<void> {
-  try {
-    await model.collection.dropIndex(indexName);
-  } catch (err: unknown) {
-    const code =
-      typeof err === 'object' && err !== null && 'codeName' in err
-        ? (err as { codeName?: string }).codeName
-        : '';
-    if (code !== 'IndexNotFound' && code !== 'NamespaceNotFound') {
-      console.warn(`[MongoDB] Aviso ao remover índice ${indexName}:`, err);
-    }
-  }
-}
-
-async function migrateLegacyIndexesOnce(): Promise<void> {
-  if (migrationPromise) return migrationPromise;
-
-  migrationPromise = (async () => {
-    try {
-      await Promise.all([
-        ConfiguracaoModel.updateMany(
-          { userId: { $exists: false } },
-          { $set: { userId: 'local' } }
-        ),
-        ExpedienteModel.updateMany(
-          { userId: { $exists: false } },
-          { $set: { userId: 'local' } }
-        ),
-        CaminhaoModel.updateMany(
-          { userId: { $exists: false } },
-          { $set: { userId: 'local' } }
-        ),
-      ]);
-
-      await Promise.all([
-        safeDropIndex(ConfiguracaoModel, 'key_1'),
-        safeDropIndex(ExpedienteModel, 'data_1'),
-      ]);
-
-      await Promise.all([
-        ConfiguracaoModel.syncIndexes(),
-        ExpedienteModel.syncIndexes(),
-        CaminhaoModel.syncIndexes(),
-      ]);
-    } catch (err) {
-      console.warn('[MongoDB] Aviso durante migração de índices:', err);
-    }
-  })();
-
-  return migrationPromise;
-}
-
 export async function connectDatabase(): Promise<boolean> {
   if (Number(mongoose.connection.readyState) === 1) {
-    await migrateLegacyIndexesOnce();
     return true;
   }
 
@@ -96,11 +36,13 @@ export async function connectDatabase(): Promise<boolean> {
     connectPromise = mongoose
       .connect(uri, {
         dbName,
-        serverSelectionTimeoutMS: 8000,
+        serverSelectionTimeoutMS: 6000,
+        maxPoolSize: 5,
+        minPoolSize: 0,
+        socketTimeoutMS: 20000,
       })
-      .then(async (conn) => {
+      .then((conn) => {
         lastError = null;
-        await migrateLegacyIndexesOnce();
         return conn;
       })
       .catch((err: unknown) => {

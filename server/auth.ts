@@ -2,10 +2,11 @@ import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { OAuth2Client } from 'google-auth-library';
 import type { UsuarioDTO } from '../shared/types.js';
+import { ensureDatabaseConnected } from './db.js';
 import { UsuarioModel } from './models/Usuario.js';
 
 export const SESSION_COOKIE_NAME = 'diarias_session';
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
 declare global {
   namespace Express {
@@ -16,8 +17,11 @@ declare global {
   }
 }
 
-interface SessionPayload {
+export interface SessionPayload {
   userId: string;
+  email?: string;
+  nome?: string;
+  foto?: string;
   exp: number;
 }
 
@@ -34,11 +38,20 @@ export function getGoogleClientId(): string | null {
   return val ? val : null;
 }
 
-export function signSessionToken(userId: string): string {
-  const payload: SessionPayload = {
-    userId,
-    exp: Date.now() + SESSION_TTL_MS,
-  };
+export function signSessionToken(user: UsuarioDTO | string): string {
+  const payload: SessionPayload =
+    typeof user === 'string'
+      ? {
+          userId: user,
+          exp: Date.now() + SESSION_TTL_MS,
+        }
+      : {
+          userId: user.id,
+          email: user.email,
+          nome: user.nome,
+          foto: user.foto ?? '',
+          exp: Date.now() + SESSION_TTL_MS,
+        };
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const sig = crypto
     .createHmac('sha256', getSessionSecret())
@@ -106,9 +119,9 @@ export async function verifyGoogleIdToken(credential: string) {
 export function setSessionCookie(
   req: Request,
   res: Response,
-  userId: string
-): void {
-  const token = signSessionToken(userId);
+  user: UsuarioDTO
+): string {
+  const token = signSessionToken(user);
   const isHttps =
     Boolean(req.secure) || req.headers['x-forwarded-proto'] === 'https';
   res.cookie(SESSION_COOKIE_NAME, token, {
@@ -116,12 +129,23 @@ export function setSessionCookie(
     sameSite: 'lax',
     secure: isHttps,
     maxAge: SESSION_TTL_MS,
+    expires: new Date(Date.now() + SESSION_TTL_MS),
     path: '/',
   });
+  return token;
 }
 
 export function clearSessionCookie(res: Response): void {
   res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+}
+
+function extractBearerToken(req: Request): string | null {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    if (token) return token;
+  }
+  return null;
 }
 
 export async function attachUserContext(
@@ -132,8 +156,13 @@ export async function attachUserContext(
   req.userId = 'local';
   req.authUser = null;
 
-  const rawToken = req.cookies?.[SESSION_COOKIE_NAME];
-  if (typeof rawToken !== 'string' || !rawToken) {
+  const cookieToken = req.cookies?.[SESSION_COOKIE_NAME];
+  const rawToken =
+    typeof cookieToken === 'string' && cookieToken
+      ? cookieToken
+      : extractBearerToken(req);
+
+  if (!rawToken) {
     next();
     return;
   }
@@ -144,7 +173,22 @@ export async function attachUserContext(
     return;
   }
 
+  // Caminho rápido (0ms, sem consulta ao MongoDB): dados do usuário assinados no próprio token
+  if (typeof parsed.email === 'string' && typeof parsed.nome === 'string') {
+    req.userId = parsed.userId;
+    req.authUser = {
+      id: parsed.userId,
+      email: parsed.email,
+      nome: parsed.nome,
+      foto: typeof parsed.foto === 'string' ? parsed.foto : '',
+    };
+    next();
+    return;
+  }
+
+  // Fallback para tokens antigos que continham apenas userId
   try {
+    await ensureDatabaseConnected();
     const userDoc = await UsuarioModel.findById(parsed.userId).lean();
     if (userDoc) {
       const id = String(userDoc._id);
@@ -157,7 +201,7 @@ export async function attachUserContext(
       };
     }
   } catch {
-    // Se falhar consulta temporariamente, mantém fallback seguro
+    // Mantém fallback seguro se o banco falhar
   }
 
   next();

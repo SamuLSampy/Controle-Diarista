@@ -1,0 +1,204 @@
+import type {
+  AuthMeResponse,
+  CalendarioMesResponse,
+  ExpedienteDetalheResponse,
+  ModoPeriodo,
+  ResumoCompletoResponse,
+} from '../../shared/types';
+
+const SESSION_TOKEN_KEY = 'diarias_session_token';
+const AUTH_CACHE_KEY = 'diarias_cache_auth_v1';
+const CACHE_PREFIX = 'diarias_swr_v1:';
+
+const memoryCache = new Map<string, unknown>();
+
+function readStorage<T>(key: string): T | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: unknown): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignora caso localStorage esteja cheio ou bloqueado
+  }
+}
+
+function removeStorage(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
+export function getSessionToken(): string | null {
+  try {
+    const val = window.localStorage.getItem(SESSION_TOKEN_KEY);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setSessionToken(token: string | null): void {
+  try {
+    if (token) {
+      window.localStorage.setItem(SESSION_TOKEN_KEY, token);
+    } else {
+      window.localStorage.removeItem(SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function getCachedAuth(): AuthMeResponse | null {
+  if (memoryCache.has(AUTH_CACHE_KEY)) {
+    return memoryCache.get(AUTH_CACHE_KEY) as AuthMeResponse;
+  }
+  const stored = readStorage<AuthMeResponse>(AUTH_CACHE_KEY);
+  if (stored) {
+    memoryCache.set(AUTH_CACHE_KEY, stored);
+  }
+  return stored;
+}
+
+export function setCachedAuth(auth: AuthMeResponse): void {
+  memoryCache.set(AUTH_CACHE_KEY, auth);
+  writeStorage(AUTH_CACHE_KEY, auth);
+}
+
+export function resolveCacheScope(auth: AuthMeResponse | null): string {
+  return auth?.authenticated && auth.user?.id ? auth.user.id : 'local';
+}
+
+function getScoped<T>(scope: string, subKey: string): T | null {
+  const fullKey = `${CACHE_PREFIX}${scope}:${subKey}`;
+  if (memoryCache.has(fullKey)) {
+    return memoryCache.get(fullKey) as T;
+  }
+  const stored = readStorage<T>(fullKey);
+  if (stored !== null) {
+    memoryCache.set(fullKey, stored);
+  }
+  return stored;
+}
+
+function setScoped(scope: string, subKey: string, value: unknown): void {
+  const fullKey = `${CACHE_PREFIX}${scope}:${subKey}`;
+  memoryCache.set(fullKey, value);
+  writeStorage(fullKey, value);
+}
+
+export function getCachedExpediente(
+  scope: string,
+  data: string
+): ExpedienteDetalheResponse | null {
+  return getScoped<ExpedienteDetalheResponse>(scope, `exp:${data}`);
+}
+
+export function getLatestCachedExpediente(
+  scope: string
+): ExpedienteDetalheResponse | null {
+  return getScoped<ExpedienteDetalheResponse>(scope, 'exp:latest');
+}
+
+export function setCachedExpediente(
+  scope: string,
+  detalhe: ExpedienteDetalheResponse,
+  isLatest = false
+): void {
+  setScoped(scope, `exp:${detalhe.data}`, detalhe);
+  if (isLatest) {
+    setScoped(scope, 'exp:latest', detalhe);
+  }
+}
+
+export function getCachedResumo(
+  scope: string,
+  modo: ModoPeriodo,
+  referencia: string
+): ResumoCompletoResponse | null {
+  return getScoped<ResumoCompletoResponse>(scope, `resumo:${modo}:${referencia}`);
+}
+
+export function setCachedResumo(
+  scope: string,
+  modo: ModoPeriodo,
+  referencia: string,
+  resumo: ResumoCompletoResponse
+): void {
+  setScoped(scope, `resumo:${modo}:${referencia}`, resumo);
+}
+
+export function getCachedCalendario(
+  scope: string,
+  ano: number,
+  mes: number
+): CalendarioMesResponse | null {
+  return getScoped<CalendarioMesResponse>(scope, `cal:${ano}-${mes}`);
+}
+
+export function setCachedCalendario(
+  scope: string,
+  ano: number,
+  mes: number,
+  cal: CalendarioMesResponse
+): void {
+  setScoped(scope, `cal:${ano}-${mes}`, cal);
+}
+
+export function invalidateFinancialCaches(scope: string): void {
+  const prefix = `${CACHE_PREFIX}${scope}:`;
+  for (const key of Array.from(memoryCache.keys())) {
+    if (
+      key.startsWith(`${prefix}resumo:`) ||
+      key.startsWith(`${prefix}cal:`)
+    ) {
+      memoryCache.delete(key);
+    }
+  }
+  try {
+    const toRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const k = window.localStorage.key(i);
+      if (
+        k &&
+        (k.startsWith(`${prefix}resumo:`) || k.startsWith(`${prefix}cal:`))
+      ) {
+        toRemove.push(k);
+      }
+    }
+    for (const k of toRemove) {
+      window.localStorage.removeItem(k);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function clearAllUserCache(): void {
+  memoryCache.clear();
+  removeStorage(AUTH_CACHE_KEY);
+  try {
+    const toRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith(CACHE_PREFIX)) {
+        toRemove.push(k);
+      }
+    }
+    for (const k of toRemove) {
+      window.localStorage.removeItem(k);
+    }
+  } catch {
+    // ignore
+  }
+}

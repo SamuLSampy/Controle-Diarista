@@ -1,5 +1,6 @@
 import type {
   AuthMeResponse,
+  BootstrapResponse,
   CalendarioMesResponse,
   CaminhaoDTO,
   ConfiguracaoDTO,
@@ -11,6 +12,15 @@ import type {
   StatusExpediente,
   UsuarioDTO,
 } from '../../shared/types';
+import {
+  clearAllUserCache,
+  getCachedCalendario,
+  getCachedResumo,
+  getSessionToken,
+  setCachedCalendario,
+  setCachedResumo,
+  setSessionToken,
+} from './cache';
 import { getLocalTimeHHmm, getLocalTodayStr } from './format';
 
 export type SyncState = 'idle' | 'saving' | 'saved' | 'error';
@@ -39,12 +49,18 @@ async function requestJson<T>(
   const { trackSave = false, headers, ...rest } = options;
   if (trackSave) notifySync('saving', null);
 
+  const token = getSessionToken();
+  const authHeaders: Record<string, string> = token
+    ? { Authorization: `Bearer ${token}` }
+    : {};
+
   try {
     const res = await fetch(url, {
       credentials: 'include',
       ...rest,
       headers: {
         'Content-Type': 'application/json',
+        ...authHeaders,
         ...headers,
       },
     });
@@ -76,25 +92,40 @@ export const api = {
     return requestJson<HealthResponse>('/api/health');
   },
 
+  getBootstrap(): Promise<BootstrapResponse> {
+    const dataLocal = getLocalTodayStr();
+    const horaLocal = getLocalTimeHHmm();
+    return requestJson<BootstrapResponse>(
+      `/api/bootstrap?dataLocal=${dataLocal}&horaLocal=${horaLocal}`
+    );
+  },
+
   getAuthMe(): Promise<AuthMeResponse> {
     return requestJson<AuthMeResponse>('/api/auth/me');
   },
 
-  loginWithGoogle(
+  async loginWithGoogle(
     credential: string,
     importLocalData: boolean = true
-  ): Promise<{ authenticated: boolean; user: UsuarioDTO }> {
-    return requestJson<{ authenticated: boolean; user: UsuarioDTO }>(
-      '/api/auth/google',
-      {
-        method: 'POST',
-        body: JSON.stringify({ credential, importLocalData }),
-        trackSave: true,
-      }
-    );
+  ): Promise<{ authenticated: boolean; user: UsuarioDTO; sessionToken?: string }> {
+    const res = await requestJson<{
+      authenticated: boolean;
+      user: UsuarioDTO;
+      sessionToken?: string;
+    }>('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ credential, importLocalData }),
+      trackSave: true,
+    });
+    if (res.sessionToken) {
+      setSessionToken(res.sessionToken);
+    }
+    return res;
   },
 
-  logout(): Promise<{ ok: boolean }> {
+  async logout(): Promise<{ ok: boolean }> {
+    setSessionToken(null);
+    clearAllUserCache();
     return requestJson<{ ok: boolean }>('/api/auth/logout', {
       method: 'POST',
     });
@@ -261,3 +292,31 @@ export const api = {
     return requestJson<CalendarioMesResponse>(`/api/calendario?${qs.toString()}`);
   },
 };
+
+export async function prefetchResumo(
+  scope: string,
+  modo: ModoPeriodo,
+  referencia: string
+): Promise<void> {
+  if (getCachedResumo(scope, modo, referencia)) return;
+  try {
+    const data = await api.getResumo({ modo, referencia });
+    setCachedResumo(scope, modo, referencia, data);
+  } catch {
+    // prefetch silencioso
+  }
+}
+
+export async function prefetchCalendario(
+  scope: string,
+  ano: number,
+  mes: number
+): Promise<void> {
+  if (getCachedCalendario(scope, ano, mes)) return;
+  try {
+    const data = await api.getCalendario(ano, mes);
+    setCachedCalendario(scope, ano, mes, data);
+  } catch {
+    // prefetch silencioso
+  }
+}

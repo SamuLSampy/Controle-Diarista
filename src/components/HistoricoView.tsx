@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarCheck,
   Check,
   ChevronLeft,
   ChevronRight,
   Edit3,
+  Loader2,
   Plus,
   PowerOff,
   RotateCcw,
@@ -14,22 +15,33 @@ import {
 import {
   MONTH_NAMES_PT,
   formatDateStr,
+  getClosingDatesInMonth,
   getDayOfWeekISO,
+  getDaysInMonth,
   getWeekdayLabelISO,
+  isPayrollClosingDateByConfig,
   parseDateStr,
   shiftYearMonth,
 } from '../../shared/dates';
-import { calcularComissaoPorCaixas } from '../../shared/finance';
+import { DEFAULT_CONFIG, calcularComissaoPorCaixas } from '../../shared/finance';
 import type {
   BotaoComissaoDTO,
+  CalendarioDiaDTO,
   CalendarioMesResponse,
   CaminhaoDTO,
+  ConfiguracaoDTO,
   CorBotao,
   ExpedienteDetalheResponse,
   StatusExpediente,
 } from '../../shared/types';
-import { api } from '../lib/api';
+import { api, prefetchCalendario } from '../lib/api';
 import { getButtonColorStyle } from '../lib/buttonStyles';
+import {
+  getCachedCalendario,
+  getCachedExpediente,
+  setCachedCalendario,
+  setCachedExpediente,
+} from '../lib/cache';
 import {
   formatBRL,
   formatDateLongLabel,
@@ -40,6 +52,8 @@ import { CaminhaoEditModal } from './CaminhaoEditModal';
 import { PresenteismoBanner } from './PresenteismoBanner';
 
 interface HistoricoViewProps {
+  cacheScope: string;
+  config: ConfiguracaoDTO | null;
   activeShiftDate: string;
   refreshTrigger: number;
   onDataChanged: () => void;
@@ -48,7 +62,53 @@ interface HistoricoViewProps {
 
 const WEEKDAY_HEADERS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 
+function buildPlaceholderCalendar(
+  ano: number,
+  mes: number,
+  config: ConfiguracaoDTO | null,
+  hojeData: string
+): CalendarioMesResponse {
+  const cfg = config ?? DEFAULT_CONFIG;
+  const folgasFixas = new Set(
+    (cfg.diasFolgaSemana ?? [7]).filter((d) => d >= 1 && d <= 7)
+  );
+  const datasFechamentoNoMes = getClosingDatesInMonth(ano, mes, cfg);
+  const totalDays = getDaysInMonth(ano, mes);
+  const dias: CalendarioDiaDTO[] = [];
+
+  for (let day = 1; day <= totalDays; day += 1) {
+    const data = formatDateStr(ano, mes, day);
+    dias.push({
+      data,
+      diaNumero: day,
+      status: null,
+      diariaBase: 0,
+      presenteismoDia: 0,
+      statusPresenteismoSemana: cfg.presenteismoAtivo ? 'em_andamento' : 'desativado',
+      totalComissoes: 0,
+      quantidadeCaminhoes: 0,
+      totalDia: 0,
+      ehHoje: data === hojeData,
+      ehFechamentoFolha: isPayrollClosingDateByConfig(data, cfg),
+      ehFolgaFixa: folgasFixas.has(getDayOfWeekISO(data)),
+    });
+  }
+
+  return {
+    ano,
+    mes,
+    tipoFechamentoFolha: cfg.tipoFechamentoFolha,
+    diaFechamentoFolha: cfg.diaFechamentoFolha,
+    diaSemanaFechamento: cfg.diaSemanaFechamento,
+    dataFechamentoNoMes: datasFechamentoNoMes[0] ?? '',
+    datasFechamentoNoMes,
+    dias,
+  };
+}
+
 export function HistoricoView({
+  cacheScope,
+  config,
   activeShiftDate,
   refreshTrigger,
   onDataChanged,
@@ -59,10 +119,14 @@ export function HistoricoView({
 
   const [ano, setAno] = useState(initialParsed.year);
   const [mes, setMes] = useState(initialParsed.month);
-  const [calendario, setCalendario] = useState<CalendarioMesResponse | null>(null);
+  const [calendario, setCalendario] = useState<CalendarioMesResponse | null>(
+    () => getCachedCalendario(cacheScope, initialParsed.year, initialParsed.month)
+  );
   const [selectedDate, setSelectedDate] = useState<string>(initialDate);
-  const [dayDetail, setDayDetail] = useState<ExpedienteDetalheResponse | null>(null);
-  const [loadingCal, setLoadingCal] = useState(true);
+  const [dayDetail, setDayDetail] = useState<ExpedienteDetalheResponse | null>(
+    () => getCachedExpediente(cacheScope, initialDate)
+  );
+  const [loadingCal, setLoadingCal] = useState(false);
   const [loadingDay, setLoadingDay] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -72,38 +136,70 @@ export function HistoricoView({
   const [editingCaminhao, setEditingCaminhao] = useState<CaminhaoDTO | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  const calReqIdRef = useRef(0);
+  const dayReqIdRef = useRef(0);
+
   const loadCalendar = useCallback(async () => {
+    const reqId = ++calReqIdRef.current;
+    const cached = getCachedCalendario(cacheScope, ano, mes);
+    if (cached) {
+      setCalendario(cached);
+    }
     setLoadingCal(true);
+
     try {
       const res = await api.getCalendario(ano, mes);
+      if (reqId !== calReqIdRef.current) return;
       setCalendario(res);
+      setCachedCalendario(cacheScope, ano, mes, res);
+
+      // Pré-carrega mês anterior e próximo em segundo plano para navegação instantânea
+      const prev = shiftYearMonth(ano, mes, -1);
+      const next = shiftYearMonth(ano, mes, 1);
+      void prefetchCalendario(cacheScope, prev.year, prev.month);
+      void prefetchCalendario(cacheScope, next.year, next.month);
     } catch (err) {
+      if (reqId !== calReqIdRef.current) return;
       onNotify(
         'error',
         err instanceof Error ? err.message : 'Erro ao carregar calendário.'
       );
     } finally {
-      setLoadingCal(false);
+      if (reqId === calReqIdRef.current) {
+        setLoadingCal(false);
+      }
     }
-  }, [ano, mes, onNotify]);
+  }, [cacheScope, ano, mes, onNotify]);
 
   const loadDayDetail = useCallback(
     async (dateStr: string) => {
-      setLoadingDay(true);
+      const reqId = ++dayReqIdRef.current;
+      const cached = getCachedExpediente(cacheScope, dateStr);
+      if (cached) {
+        setDayDetail(cached);
+        setObsInput(cached.expediente?.observacoes ?? '');
+      }
+      setLoadingDay(!cached);
+
       try {
         const res = await api.getExpediente(dateStr, activeShiftDate);
+        if (reqId !== dayReqIdRef.current) return;
         setDayDetail(res);
         setObsInput(res.expediente?.observacoes ?? '');
+        setCachedExpediente(cacheScope, res);
       } catch (err) {
+        if (reqId !== dayReqIdRef.current) return;
         onNotify(
           'error',
           err instanceof Error ? err.message : 'Erro ao carregar dia selecionado.'
         );
       } finally {
-        setLoadingDay(false);
+        if (reqId === dayReqIdRef.current) {
+          setLoadingDay(false);
+        }
       }
     },
-    [activeShiftDate, onNotify]
+    [cacheScope, activeShiftDate, onNotify]
   );
 
   useEffect(() => {
@@ -116,8 +212,12 @@ export function HistoricoView({
 
   const handleShiftMonth = (delta: number) => {
     const next = shiftYearMonth(ano, mes, delta);
+    const cachedNext = getCachedCalendario(cacheScope, next.year, next.month);
     setAno(next.year);
     setMes(next.month);
+    if (cachedNext) {
+      setCalendario(cachedNext);
+    }
   };
 
   const handleGoToday = () => {
@@ -131,8 +231,9 @@ export function HistoricoView({
   const syncAfterMutation = async (updatedDay: ExpedienteDetalheResponse) => {
     setDayDetail(updatedDay);
     setObsInput(updatedDay.expediente?.observacoes ?? '');
-    await loadCalendar();
+    setCachedExpediente(cacheScope, updatedDay);
     onDataChanged();
+    await loadCalendar();
   };
 
   const handleSavePresenca = async (status: StatusExpediente) => {
@@ -290,6 +391,19 @@ export function HistoricoView({
     }
   };
 
+  // Garante que a grade NUNCA misture o offset de um mês com os dias do mês anterior durante o loading!
+  const activeCalendar = useMemo(() => {
+    if (calendario && calendario.ano === ano && calendario.mes === mes) {
+      return calendario;
+    }
+    return buildPlaceholderCalendar(
+      ano,
+      mes,
+      config,
+      activeShiftDate || getLocalTodayStr()
+    );
+  }, [calendario, ano, mes, config, activeShiftDate]);
+
   const firstDayStr = formatDateStr(ano, mes, 1);
   const leadingEmptyCells = getDayOfWeekISO(firstDayStr) - 1;
 
@@ -307,8 +421,13 @@ export function HistoricoView({
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
-            <h2 className="min-w-[140px] text-center text-sm font-semibold text-white">
-              {MONTH_NAMES_PT[mes - 1]} {ano}
+            <h2 className="flex min-w-[148px] items-center justify-center gap-1.5 text-center text-sm font-semibold text-white">
+              <span>
+                {MONTH_NAMES_PT[mes - 1]} {ano}
+              </span>
+              {loadingCal && (
+                <Loader2 className="h-3 w-3 animate-spin text-[#888888]" />
+              )}
             </h2>
             <button
               type="button"
@@ -331,30 +450,32 @@ export function HistoricoView({
         </div>
 
         {/* Legenda & Fechamento */}
-        {calendario && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#222222] bg-black px-3 py-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 font-medium text-amber-400">
-              <CalendarCheck className="h-3.5 w-3.5" />
-              {calendario.tipoFechamentoFolha === 'semanal'
-                ? `Fechamento Semanal: ${getWeekdayLabelISO(calendario.diaSemanaFechamento)}`
-                : `Fechamento de Folha: ${formatDayMonthBR(calendario.dataFechamentoNoMes)}`}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#222222] bg-black px-3 py-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-medium text-amber-400">
+            <CalendarCheck className="h-3.5 w-3.5" />
+            {activeCalendar.tipoFechamentoFolha === 'semanal'
+              ? `Fechamento Semanal: ${getWeekdayLabelISO(
+                  activeCalendar.diaSemanaFechamento
+                )}`
+              : `Fechamento de Folha: ${formatDayMonthBR(
+                  activeCalendar.dataFechamentoNoMes
+                )}`}
+          </span>
+          <div className="flex flex-wrap items-center gap-2.5 text-[10px] font-medium text-[#A1A1A1]">
+            <span className="inline-flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              Pres.
             </span>
-            <div className="flex flex-wrap items-center gap-2.5 text-[10px] font-medium text-[#A1A1A1]">
-              <span className="inline-flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                Pres.
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
-                Falta
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-violet-400" />
-                Folga
-              </span>
-            </div>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+              Falta
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-violet-400" />
+              Folga
+            </span>
           </div>
-        )}
+        </div>
 
         <div className="mt-3 grid grid-cols-7 gap-1 text-center text-[10px] font-semibold uppercase tracking-wider text-[#666666]">
           {WEEKDAY_HEADERS.map((h) => (
@@ -364,85 +485,81 @@ export function HistoricoView({
           ))}
         </div>
 
-        {loadingCal && !calendario ? (
-          <div className="mt-2 h-56 animate-pulse rounded-xl bg-[#111111]" />
-        ) : (
-          <div className="mt-1 grid grid-cols-7 gap-1.5">
-            {Array.from({ length: leadingEmptyCells }).map((_, i) => (
-              <div key={`empty-${i}`} className="h-14" />
-            ))}
+        <div className="mt-1 grid grid-cols-7 gap-1.5">
+          {Array.from({ length: leadingEmptyCells }).map((_, i) => (
+            <div key={`empty-${i}`} className="h-14" />
+          ))}
 
-            {calendario?.dias.map((dia) => {
-              const isSelected = dia.data === selectedDate;
+          {activeCalendar.dias.map((dia) => {
+            const isSelected = dia.data === selectedDate;
 
-              const statusClasses =
-                dia.status === 'trabalhado'
-                  ? 'border-emerald-500/35 bg-black text-white'
-                  : dia.status === 'falta'
-                    ? 'border-rose-500/40 bg-[#100608] text-rose-200'
-                    : dia.status === 'folga'
-                      ? 'border-violet-500/35 bg-[#0A0812] text-violet-200'
-                      : 'border-[#1C1C1C] bg-black text-[#888888]';
+            const statusClasses =
+              dia.status === 'trabalhado'
+                ? 'border-emerald-500/35 bg-black text-white'
+                : dia.status === 'falta'
+                  ? 'border-rose-500/40 bg-[#100608] text-rose-200'
+                  : dia.status === 'folga'
+                    ? 'border-violet-500/35 bg-[#0A0812] text-violet-200'
+                    : 'border-[#1C1C1C] bg-black text-[#888888]';
 
-              return (
-                <button
-                  key={dia.data}
-                  type="button"
-                  onClick={() => setSelectedDate(dia.data)}
-                  className={`relative flex h-14 flex-col items-center justify-between rounded-lg border p-1 transition active:scale-95 ${statusClasses} ${
-                    isSelected
-                      ? 'ring-2 ring-white ring-offset-1 ring-offset-[#0A0A0A]'
-                      : ''
-                  } ${
-                    dia.ehFechamentoFolha ? 'border-amber-400/70' : ''
-                  }`}
-                >
-                  <div className="flex w-full items-center justify-between px-0.5">
+            return (
+              <button
+                key={dia.data}
+                type="button"
+                onClick={() => setSelectedDate(dia.data)}
+                className={`relative flex h-14 flex-col items-center justify-between rounded-lg border p-1 transition active:scale-95 ${statusClasses} ${
+                  isSelected
+                    ? 'ring-2 ring-white ring-offset-1 ring-offset-[#0A0A0A]'
+                    : ''
+                } ${
+                  dia.ehFechamentoFolha ? 'border-amber-400/70' : ''
+                }`}
+              >
+                <div className="flex w-full items-center justify-between px-0.5">
+                  <span
+                    className={`text-xs font-semibold tabular-nums ${
+                      dia.ehHoje ? 'text-white underline' : ''
+                    }`}
+                  >
+                    {dia.diaNumero}
+                  </span>
+                  {dia.ehFechamentoFolha && (
                     <span
-                      className={`text-xs font-semibold tabular-nums ${
-                        dia.ehHoje ? 'text-white underline' : ''
-                      }`}
-                    >
-                      {dia.diaNumero}
-                    </span>
-                    {dia.ehFechamentoFolha && (
-                      <span
-                        title="Fechamento de Folha"
-                        className="h-1.5 w-1.5 rounded-full bg-amber-400"
-                      />
-                    )}
-                  </div>
+                      title="Fechamento de Folha"
+                      className="h-1.5 w-1.5 rounded-full bg-amber-400"
+                    />
+                  )}
+                </div>
 
-                  <div className="w-full text-center leading-none">
-                    {dia.quantidadeCaminhoes > 0 ? (
-                      <span className="block truncate text-[10px] font-bold text-sky-400 tabular-nums">
-                        {dia.quantidadeCaminhoes}c • R${dia.totalComissoes}
-                      </span>
-                    ) : dia.status === 'falta' ? (
-                      <span className="text-[10px] font-bold text-rose-400">
-                        FALTA
-                      </span>
-                    ) : dia.status === 'folga' ? (
-                      <span className="text-[10px] font-bold text-violet-400">
-                        OFF
-                      </span>
-                    ) : dia.status === 'trabalhado' ? (
-                      <span className="text-[10px] font-semibold text-emerald-400">
-                        OK
-                      </span>
-                    ) : dia.ehFolgaFixa ? (
-                      <span className="text-[9px] font-semibold text-[#666666]">
-                        FOLGA
-                      </span>
-                    ) : (
-                      <span className="text-[10px] text-[#444444]">—</span>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )}
+                <div className="w-full text-center leading-none">
+                  {dia.quantidadeCaminhoes > 0 ? (
+                    <span className="block truncate text-[10px] font-bold text-sky-400 tabular-nums">
+                      {dia.quantidadeCaminhoes}c • R${dia.totalComissoes}
+                    </span>
+                  ) : dia.status === 'falta' ? (
+                    <span className="text-[10px] font-bold text-rose-400">
+                      FALTA
+                    </span>
+                  ) : dia.status === 'folga' ? (
+                    <span className="text-[10px] font-bold text-violet-400">
+                      OFF
+                    </span>
+                  ) : dia.status === 'trabalhado' ? (
+                    <span className="text-[10px] font-semibold text-emerald-400">
+                      OK
+                    </span>
+                  ) : dia.ehFolgaFixa ? (
+                    <span className="text-[9px] font-semibold text-[#666666]">
+                      FOLGA
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-[#444444]">—</span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </section>
 
       {/* Detalhe & Edição Retroativa */}
@@ -452,8 +569,11 @@ export function HistoricoView({
             <p className="text-[10px] font-semibold uppercase tracking-widest text-[#777777]">
               Dia Selecionado
             </p>
-            <h3 className="text-base font-bold tracking-tight text-white">
-              {formatDateLongLabel(selectedDate)}
+            <h3 className="flex items-center gap-2 text-base font-bold tracking-tight text-white">
+              <span>{formatDateLongLabel(selectedDate)}</span>
+              {loadingDay && (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#888888]" />
+              )}
             </h3>
           </div>
 

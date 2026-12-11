@@ -74,6 +74,17 @@ export function mapConfigDoc(doc: {
       ).sort((a, b) => a - b)
     : [7];
 
+  const parsedUpdated =
+    doc.updatedAt instanceof Date
+      ? doc.updatedAt
+      : doc.updatedAt
+        ? new Date(doc.updatedAt)
+        : null;
+  const updatedAtIso =
+    parsedUpdated && !Number.isNaN(parsedUpdated.getTime())
+      ? parsedUpdated.toISOString()
+      : undefined;
+
   return {
     nomeTurno: doc.nomeTurno ? String(doc.nomeTurno) : '',
     configuracaoInicialConcluida: Boolean(doc.configuracaoInicialConcluida),
@@ -89,7 +100,7 @@ export function mapConfigDoc(doc: {
     horarioInicioExpediente: doc.horarioInicioExpediente || '22:00',
     horarioFimExpediente: doc.horarioFimExpediente || '06:00',
     botoesComissao: botoes,
-    updatedAt: doc.updatedAt ? doc.updatedAt.toISOString() : undefined,
+    updatedAt: updatedAtIso,
   };
 }
 
@@ -120,22 +131,30 @@ export function mapCaminhaoDoc(doc: {
   expedienteId?: unknown;
   data: string;
   horario: string;
-  registradoEm: Date;
+  registradoEm?: Date | string | null;
   quantidadeCaixas: number | null;
   valorComissao: number;
   identificacao?: string;
   botaoLabel?: string;
   botaoCor?: CorBotao | '';
 }): CaminhaoDTO {
+  const parsedReg =
+    doc.registradoEm instanceof Date
+      ? doc.registradoEm
+      : doc.registradoEm
+        ? new Date(doc.registradoEm)
+        : null;
+  const registradoEmIso =
+    parsedReg && !Number.isNaN(parsedReg.getTime())
+      ? parsedReg.toISOString()
+      : new Date().toISOString();
+
   return {
     _id: String(doc._id),
     expedienteId: doc.expedienteId ? String(doc.expedienteId) : undefined,
     data: doc.data,
     horario: doc.horario,
-    registradoEm:
-      doc.registradoEm instanceof Date
-        ? doc.registradoEm.toISOString()
-        : new Date(doc.registradoEm).toISOString(),
+    registradoEm: registradoEmIso,
     quantidadeCaixas:
       doc.quantidadeCaixas === null || doc.quantidadeCaixas === undefined
         ? null
@@ -147,9 +166,36 @@ export function mapCaminhaoDoc(doc: {
   };
 }
 
+const CONFIG_CACHE_TTL_MS = 15_000;
+const configCache = new Map<
+  string,
+  { config: ConfiguracaoDTO; expiresAt: number }
+>();
+
+export function invalidateConfigCache(userId?: string): void {
+  if (userId) configCache.delete(userId);
+  else configCache.clear();
+}
+
 export async function getOrCreateConfiguracao(
   userId: string = 'local'
 ): Promise<ConfiguracaoDTO> {
+  const cached = configCache.get(userId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.config;
+  }
+
+  // Leitura rápida sem lock de escrita na maioria das chamadas
+  const existing = await ConfiguracaoModel.findOne({ userId }).lean();
+  if (existing) {
+    const mapped = mapConfigDoc(existing);
+    configCache.set(userId, {
+      config: mapped,
+      expiresAt: Date.now() + CONFIG_CACHE_TTL_MS,
+    });
+    return mapped;
+  }
+
   const doc = await ConfiguracaoModel.findOneAndUpdate(
     { userId },
     {
@@ -162,11 +208,12 @@ export async function getOrCreateConfiguracao(
     { upsert: true, new: true, lean: true }
   );
 
-  if (!doc) {
-    return { ...DEFAULT_CONFIG };
-  }
-
-  return mapConfigDoc(doc);
+  const mapped = doc ? mapConfigDoc(doc) : { ...DEFAULT_CONFIG };
+  configCache.set(userId, {
+    config: mapped,
+    expiresAt: Date.now() + CONFIG_CACHE_TTL_MS,
+  });
+  return mapped;
 }
 
 /**
@@ -277,8 +324,11 @@ export async function carregarDetalheDia(
     ExpedienteModel.find({
       userId,
       data: { $gte: semanaInicio, $lte: semanaFim },
-    }).lean(),
+    })
+      .select('data semanaInicio status diariaBase statusPresenteismoSemana valorPresenteismoAplicado observacoes')
+      .lean(),
     CaminhaoModel.find({ userId, data })
+      .select('expedienteId data horario registradoEm quantidadeCaixas valorComissao identificacao botaoLabel botaoCor')
       .sort({ registradoEm: -1, createdAt: -1 })
       .lean(),
   ]);

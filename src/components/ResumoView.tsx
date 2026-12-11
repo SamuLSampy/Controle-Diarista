@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Calendar,
   ChevronLeft,
   ChevronRight,
   Coins,
+  Loader2,
   TrendingUp,
   Truck,
   Wallet,
@@ -17,42 +18,85 @@ import {
   shiftYearMonth,
 } from '../../shared/dates';
 import type { ModoPeriodo, ResumoCompletoResponse } from '../../shared/types';
-import { api } from '../lib/api';
+import { api, prefetchResumo } from '../lib/api';
+import { getCachedResumo, setCachedResumo } from '../lib/cache';
 import { formatBRL, formatDayMonthBR, getLocalTodayStr } from '../lib/format';
 import { PresenteismoBanner } from './PresenteismoBanner';
 
 interface ResumoViewProps {
+  cacheScope: string;
   activeShiftDate: string;
   refreshTrigger: number;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
 export function ResumoView({
+  cacheScope,
   activeShiftDate,
   refreshTrigger,
   onNotify,
 }: ResumoViewProps) {
+  const initialRef = activeShiftDate || getLocalTodayStr();
   const [modo, setModo] = useState<ModoPeriodo>('folha');
-  const [referencia, setReferencia] = useState<string>(
-    () => activeShiftDate || getLocalTodayStr()
+  const [referencia, setReferencia] = useState<string>(() => initialRef);
+  const [resumo, setResumo] = useState<ResumoCompletoResponse | null>(
+    () => getCachedResumo(cacheScope, 'folha', initialRef)
   );
-  const [resumo, setResumo] = useState<ResumoCompletoResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    () => getCachedResumo(cacheScope, 'folha', initialRef) === null
+  );
+
+  const reqIdRef = useRef(0);
 
   const loadResumo = useCallback(async () => {
-    setLoading(true);
+    const reqId = ++reqIdRef.current;
+    const cached = getCachedResumo(cacheScope, modo, referencia);
+    if (cached) {
+      setResumo(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     try {
       const data = await api.getResumo({ modo, referencia });
+      if (reqId !== reqIdRef.current) return;
       setResumo(data);
+      setCachedResumo(cacheScope, modo, referencia, data);
+
+      // Pré-carrega período anterior e próximo em segundo plano
+      if (modo === 'folha') {
+        const prev = shiftActivePayrollCycle(referencia, data.config, -1);
+        const next = shiftActivePayrollCycle(referencia, data.config, 1);
+        void prefetchResumo(cacheScope, 'folha', prev.fim);
+        void prefetchResumo(cacheScope, 'folha', next.fim);
+      } else {
+        const { year, month } = parseDateStr(referencia);
+        const prevM = shiftYearMonth(year, month, -1);
+        const nextM = shiftYearMonth(year, month, 1);
+        void prefetchResumo(
+          cacheScope,
+          'calendario',
+          formatDateStr(prevM.year, prevM.month, 1)
+        );
+        void prefetchResumo(
+          cacheScope,
+          'calendario',
+          formatDateStr(nextM.year, nextM.month, 1)
+        );
+      }
     } catch (err) {
+      if (reqId !== reqIdRef.current) return;
       onNotify(
         'error',
         err instanceof Error ? err.message : 'Erro ao carregar resumo financeiro.'
       );
     } finally {
-      setLoading(false);
+      if (reqId === reqIdRef.current) {
+        setLoading(false);
+      }
     }
-  }, [modo, referencia, onNotify]);
+  }, [cacheScope, modo, referencia, onNotify]);
 
   useEffect(() => {
     loadResumo();
@@ -256,7 +300,12 @@ export function ResumoView({
           </button>
 
           <div className="text-center">
-            <p className="text-sm font-semibold text-white">{periodo.label}</p>
+            <p className="flex items-center justify-center gap-1.5 text-sm font-semibold text-white">
+              <span>{periodo.label}</span>
+              {loading && (
+                <Loader2 className="h-3 w-3 animate-spin text-[#888888]" />
+              )}
+            </p>
             <p className="flex items-center justify-center gap-1 text-[11px] text-[#888888]">
               <Calendar className="h-3 w-3 text-amber-400" />
               {config.tipoFechamentoFolha === 'semanal'

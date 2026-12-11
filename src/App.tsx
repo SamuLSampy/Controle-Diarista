@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { parseDateStr } from '../shared/dates';
 import type {
   AuthMeResponse,
   ConfiguracaoDTO,
@@ -13,31 +14,56 @@ import { OnboardingSetup } from './components/OnboardingSetup';
 import { ResumoView } from './components/ResumoView';
 import { Toast, type ToastMessage } from './components/Toast';
 import { TopBar } from './components/TopBar';
-import { api, subscribeSyncState, type SyncState } from './lib/api';
+import {
+  api,
+  prefetchCalendario,
+  prefetchResumo,
+  subscribeSyncState,
+  type SyncState,
+} from './lib/api';
+import {
+  getCachedAuth,
+  getCachedExpediente,
+  getLatestCachedExpediente,
+  invalidateFinancialCaches,
+  resolveCacheScope,
+  setCachedAuth,
+  setCachedExpediente,
+} from './lib/cache';
 import { getLocalTodayStr } from './lib/format';
 
 export function App() {
+  const initialAuth = getCachedAuth();
+  const initialScope = resolveCacheScope(initialAuth);
+  const initialExp = getLatestCachedExpediente(initialScope);
+
   const [activeTab, setActiveTab] = useState<AppTab>('expediente');
-  const [selectedShiftDate, setSelectedShiftDate] = useState<string | null>(null);
-  const [activeShiftDate, setActiveShiftDate] = useState<string>(() =>
-    getLocalTodayStr()
+  const [selectedShiftDate, setSelectedShiftDate] = useState<string | null>(
+    () => initialExp?.data ?? null
+  );
+  const [activeShiftDate, setActiveShiftDate] = useState<string>(
+    () => initialExp?.turnoInfo.operationalDate ?? getLocalTodayStr()
   );
   const [expedienteAtual, setExpedienteAtual] =
-    useState<ExpedienteDetalheResponse | null>(null);
-  const [config, setConfig] = useState<ConfiguracaoDTO | null>(null);
-  const [auth, setAuth] = useState<AuthMeResponse | null>(null);
+    useState<ExpedienteDetalheResponse | null>(() => initialExp);
+  const [config, setConfig] = useState<ConfiguracaoDTO | null>(
+    () => initialExp?.config ?? null
+  );
+  const [auth, setAuth] = useState<AuthMeResponse | null>(() => initialAuth);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [focusConfigSection, setFocusConfigSection] = useState<'botoes' | null>(
     null
   );
 
-  const [loadingHoje, setLoadingHoje] = useState(true);
+  const [loadingHoje, setLoadingHoje] = useState(() => initialExp === null);
   const [syncState, setSyncState] = useState<SyncState>('idle');
   const [dbConnected, setDbConnected] = useState<boolean | null>(null);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
+  const expReqIdRef = useRef(0);
+  const cacheScope = resolveCacheScope(auth);
 
   const notify = useCallback(
     (type: 'success' | 'error' | 'info', text: string) => {
@@ -64,22 +90,76 @@ export function App() {
     return unsubscribe;
   }, []);
 
-  const loadAuth = useCallback(async () => {
+  const warmBackgroundTabs = useCallback(
+    (scope: string, opDate: string) => {
+      const { year, month } = parseDateStr(opDate);
+      void prefetchResumo(scope, 'folha', opDate);
+      void prefetchCalendario(scope, year, month);
+    },
+    []
+  );
+
+  const loadBootstrap = useCallback(async () => {
+    const reqId = ++expReqIdRef.current;
     try {
-      const me = await api.getAuthMe();
-      setAuth(me);
-    } catch {
-      // ignora silenciosamente se offline
+      const boot = await api.getBootstrap();
+      if (reqId !== expReqIdRef.current) return;
+
+      const nextScope = resolveCacheScope(boot.auth);
+      setAuth(boot.auth);
+      setCachedAuth(boot.auth);
+
+      setExpedienteAtual(boot.expedienteAtual);
+      setConfig(boot.expedienteAtual.config);
+      setActiveShiftDate(boot.expedienteAtual.turnoInfo.operationalDate);
+      setSelectedShiftDate(boot.expedienteAtual.turnoInfo.operationalDate);
+      setCachedExpediente(nextScope, boot.expedienteAtual, true);
+      setDbConnected(true);
+      setLoadingHoje(false);
+
+      if (boot.expedienteAtual.config.configuracaoInicialConcluida) {
+        warmBackgroundTabs(
+          nextScope,
+          boot.expedienteAtual.turnoInfo.operationalDate
+        );
+      }
+    } catch (err) {
+      if (reqId !== expReqIdRef.current) return;
+      setDbConnected(false);
+      setLoadingHoje(false);
+      notify(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Erro ao conectar com o MongoDB.'
+      );
     }
-  }, []);
+  }, [notify, warmBackgroundTabs]);
 
   const loadExpediente = useCallback(
-    async (explicitDate?: string | null) => {
-      setLoadingHoje(true);
+    async (explicitDate?: string | null, scopeOverride?: string) => {
+      const scope = scopeOverride ?? cacheScope;
+      const reqId = ++expReqIdRef.current;
+
+      if (explicitDate) {
+        const cached = getCachedExpediente(scope, explicitDate);
+        if (cached) {
+          setExpedienteAtual(cached);
+          setConfig(cached.config);
+          setLoadingHoje(false);
+        } else {
+          setLoadingHoje(true);
+        }
+      } else if (!expedienteAtual) {
+        setLoadingHoje(true);
+      }
+
       try {
         const detalhe = explicitDate
           ? await api.getExpediente(explicitDate, activeShiftDate)
           : await api.getExpedienteAtual();
+
+        if (reqId !== expReqIdRef.current) return;
 
         setExpedienteAtual(detalhe);
         setConfig(detalhe.config);
@@ -87,8 +167,10 @@ export function App() {
         if (!explicitDate) {
           setSelectedShiftDate(detalhe.turnoInfo.operationalDate);
         }
+        setCachedExpediente(scope, detalhe, !explicitDate);
         setDbConnected(true);
       } catch (err) {
+        if (reqId !== expReqIdRef.current) return;
         setDbConnected(false);
         notify(
           'error',
@@ -97,18 +179,19 @@ export function App() {
             : 'Erro ao conectar com o MongoDB.'
         );
       } finally {
-        setLoadingHoje(false);
+        if (reqId === expReqIdRef.current) {
+          setLoadingHoje(false);
+        }
       }
     },
-    [activeShiftDate, notify]
+    [activeShiftDate, cacheScope, expedienteAtual, notify]
   );
 
   useEffect(() => {
-    loadAuth();
-    loadExpediente(null);
+    loadBootstrap();
   }, []);
 
-  // Revalida o turno ativo quando o app volta ao foco (ex.: virou 09:00 ou voltou da tela bloqueada)
+  // Revalida o turno ativo quando o app volta ao foco (ex.: virou o horário ou reabriu PWA)
   useEffect(() => {
     const onFocus = () => {
       if (!selectedShiftDate || selectedShiftDate === activeShiftDate) {
@@ -128,26 +211,34 @@ export function App() {
     setExpedienteAtual(novoDetalhe);
     setConfig(novoDetalhe.config);
     setActiveShiftDate(novoDetalhe.turnoInfo.operationalDate);
+    setCachedExpediente(
+      cacheScope,
+      novoDetalhe,
+      novoDetalhe.data === novoDetalhe.turnoInfo.operationalDate
+    );
+    invalidateFinancialCaches(cacheScope);
     setRefreshTrigger((v) => v + 1);
   };
 
   const handleGlobalDataChanged = () => {
+    invalidateFinancialCaches(cacheScope);
     loadExpediente(selectedShiftDate);
     setRefreshTrigger((v) => v + 1);
   };
 
   const handleConfigSaved = (updated: ConfiguracaoDTO) => {
     setConfig(updated);
-    // Se alterou horário de expediente, reavalia qual é o turno ativo atual
+    invalidateFinancialCaches(cacheScope);
     setSelectedShiftDate(null);
     loadExpediente(null);
     setRefreshTrigger((v) => v + 1);
   };
 
   const handleAuthChanged = async () => {
-    await loadAuth();
     setSelectedShiftDate(null);
-    await loadExpediente(null);
+    setExpedienteAtual(null);
+    setLoadingHoje(true);
+    await loadBootstrap();
     setRefreshTrigger((v) => v + 1);
   };
 
@@ -209,6 +300,7 @@ export function App() {
 
         {activeTab === 'resumo' && (
           <ResumoView
+            cacheScope={cacheScope}
             activeShiftDate={activeShiftDate}
             refreshTrigger={refreshTrigger}
             onNotify={notify}
@@ -217,6 +309,8 @@ export function App() {
 
         {activeTab === 'historico' && (
           <HistoricoView
+            cacheScope={cacheScope}
+            config={config}
             activeShiftDate={activeShiftDate}
             refreshTrigger={refreshTrigger}
             onDataChanged={handleGlobalDataChanged}

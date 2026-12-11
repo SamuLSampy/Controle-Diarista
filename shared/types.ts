@@ -225,6 +225,11 @@ export interface AuthMeResponse {
   hasLocalData: boolean;
 }
 
+export interface BootstrapResponse {
+  auth: AuthMeResponse;
+  expedienteAtual: ExpedienteDetalheResponse;
+}
+
 export interface HealthResponse {
   ok: boolean;
   dbState: 'connected' | 'connecting' | 'disconnected' | 'disconnecting';

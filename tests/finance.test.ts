@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { signSessionToken, verifySessionToken } from '../server/auth.js';
+import { mapCaminhaoDoc } from '../server/services/financeiroService.js';
 import {
   analisarTurno,
   computeTruckRecordedAt,
@@ -463,6 +465,29 @@ test('turno noturno 22:00-06:00 com fechamento semanal na Quinta: semana Qui a Q
   assert.equal(prev2.fim, '2026-12-02');
 });
 
+test('signSessionToken e verifySessionToken autenticam usuário sem consultar MongoDB e rejeitam adulteração', () => {
+  const token = signSessionToken({
+    id: '507f1f77bcf86cd799439011',
+    email: 'samuel@exemplo.com',
+    nome: 'Samuel Sampaio',
+    foto: 'https://example.com/avatar.png',
+  });
+
+  const decoded = verifySessionToken(token);
+  assert.ok(decoded);
+  assert.equal(decoded.userId, '507f1f77bcf86cd799439011');
+  assert.equal(decoded.email, 'samuel@exemplo.com');
+  assert.equal(decoded.nome, 'Samuel Sampaio');
+  assert.equal(decoded.foto, 'https://example.com/avatar.png');
+  assert.ok(decoded.exp > Date.now());
+
+  // Adulteração de assinatura ou payload deve retornar null
+  const [payloadPart, sigPart] = token.split('.');
+  const tampered = `${payloadPart}.${sigPart.slice(0, -1)}${sigPart.endsWith('a') ? 'b' : 'a'}`;
+  assert.equal(verifySessionToken(tampered), null);
+  assert.equal(verifySessionToken('token-invalido'), null);
+});
+
 test('calcularResumoPeriodo conta dias desativados sem contar como falta e soma só dias do ciclo', () => {
   const exps: ExpedienteDTO[] = [
     makeExpediente('2026-12-14', 'trabalhado'),
@@ -498,4 +523,37 @@ test('calcularResumoPeriodo conta dias desativados sem contar como falta e soma 
   assert.equal(resumo.totalPresenteismo, 20);
   assert.equal(resumo.totalComissoes, 20);
   assert.equal(resumo.totalGeral, 280);
+});
+
+test('mapCaminhaoDoc lida com registradoEm ausente ou inválido sem lançar Invalid time value', () => {
+  const validDate = new Date('2026-12-10T22:15:00.000Z');
+  const mappedValid = mapCaminhaoDoc({
+    _id: '507f1f77bcf86cd799439011',
+    data: '2026-12-10',
+    horario: '22:15',
+    registradoEm: validDate,
+    quantidadeCaixas: 900,
+    valorComissao: 10,
+  });
+  assert.equal(mappedValid.registradoEm, '2026-12-10T22:15:00.000Z');
+
+  const mappedMissing = mapCaminhaoDoc({
+    _id: '507f1f77bcf86cd799439012',
+    data: '2026-12-10',
+    horario: '23:00',
+    registradoEm: undefined,
+    quantidadeCaixas: null,
+    valorComissao: 5,
+  });
+  assert.ok(!Number.isNaN(new Date(mappedMissing.registradoEm).getTime()));
+
+  const mappedInvalid = mapCaminhaoDoc({
+    _id: '507f1f77bcf86cd799439013',
+    data: '2026-12-10',
+    horario: '23:10',
+    registradoEm: 'data-invalida',
+    quantidadeCaixas: null,
+    valorComissao: 5,
+  });
+  assert.ok(!Number.isNaN(new Date(mappedInvalid.registradoEm).getTime()));
 });

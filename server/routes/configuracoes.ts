@@ -17,6 +17,7 @@ import { ConfiguracaoModel } from '../models/Configuracao.js';
 import { ExpedienteModel } from '../models/Expediente.js';
 import {
   getOrCreateConfiguracao,
+  invalidateConfigCache,
   mapConfigDoc,
   recalcularTodasSemanas,
 } from '../services/financeiroService.js';
@@ -264,6 +265,7 @@ configuracoesRouter.put('/', async (req, res, next) => {
       return;
     }
 
+    invalidateConfigCache(userId);
     const mapped = mapConfigDoc(updated);
     const dataLocal =
       typeof req.query.hoje === 'string' && isValidDateStr(req.query.hoje)

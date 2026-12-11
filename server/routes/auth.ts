@@ -10,6 +10,7 @@ import { CaminhaoModel } from '../models/Caminhao.js';
 import { ConfiguracaoModel } from '../models/Configuracao.js';
 import { ExpedienteModel } from '../models/Expediente.js';
 import { UsuarioModel } from '../models/Usuario.js';
+import { invalidateConfigCache } from '../services/financeiroService.js';
 
 export const authRouter = Router();
 
@@ -23,15 +24,28 @@ async function checkHasLocalData(): Promise<boolean> {
 
 authRouter.get('/me', async (req, res, next) => {
   try {
-    await ensureDatabaseConnected();
     const clientId = getGoogleClientId();
-    const hasLocalData = req.authUser ? false : await checkHasLocalData();
+
+    // Usuário já autenticado via token assinado: resposta instantânea (0 queries ao Mongo)
+    if (req.authUser) {
+      res.json({
+        authenticated: true,
+        googleEnabled: Boolean(clientId),
+        googleClientId: clientId,
+        user: req.authUser,
+        hasLocalData: false,
+      });
+      return;
+    }
+
+    await ensureDatabaseConnected();
+    const hasLocalData = await checkHasLocalData();
 
     res.json({
-      authenticated: Boolean(req.authUser),
+      authenticated: false,
       googleEnabled: Boolean(clientId),
       googleClientId: clientId,
-      user: req.authUser,
+      user: null,
       hasLocalData,
     });
   } catch (err) {
@@ -74,7 +88,6 @@ authRouter.post('/google', async (req, res, next) => {
 
     const userId = String(userDoc._id);
 
-    // Se o usuário ainda não tem registros próprios e havia dados locais, migra automaticamente
     const importLocalData = body.importLocalData !== false;
     if (importLocalData) {
       const [userExpCount, userCamCount, userCfg] = await Promise.all([
@@ -99,11 +112,16 @@ authRouter.post('/google', async (req, res, next) => {
               $setOnInsert: {
                 userId,
                 key: 'default',
+                nomeTurno: localCfg.nomeTurno,
+                configuracaoInicialConcluida: localCfg.configuracaoInicialConcluida,
                 valorDiaria: localCfg.valorDiaria,
                 presenteismoAtivo: localCfg.presenteismoAtivo,
                 valorPresenteismo: localCfg.valorPresenteismo,
                 metaDiasSemana: localCfg.metaDiasSemana,
+                diasFolgaSemana: localCfg.diasFolgaSemana,
+                tipoFechamentoFolha: localCfg.tipoFechamentoFolha,
                 diaFechamentoFolha: localCfg.diaFechamentoFolha,
+                diaSemanaFechamento: localCfg.diaSemanaFechamento,
                 horarioInicioExpediente: localCfg.horarioInicioExpediente,
                 horarioFimExpediente: localCfg.horarioFimExpediente,
                 botoesComissao: localCfg.botoesComissao,
@@ -111,20 +129,24 @@ authRouter.post('/google', async (req, res, next) => {
             },
             { upsert: true }
           );
+          invalidateConfigCache(userId);
         }
       }
     }
 
-    setSessionCookie(req, res, userId);
+    const userObj = {
+      id: userId,
+      email: userDoc.email,
+      nome: userDoc.nome,
+      foto: userDoc.foto ?? '',
+    };
+
+    const sessionToken = setSessionCookie(req, res, userObj);
 
     res.json({
       authenticated: true,
-      user: {
-        id: userId,
-        email: userDoc.email,
-        nome: userDoc.nome,
-        foto: userDoc.foto ?? '',
-      },
+      user: userObj,
+      sessionToken,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Falha ao autenticar com o Google.';

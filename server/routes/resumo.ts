@@ -25,22 +25,80 @@ import {
   calcularResumoSemana,
 } from '../../shared/finance.js';
 import type {
+  AuthMeResponse,
+  BootstrapResponse,
   CalendarioDiaDTO,
   CalendarioMesResponse,
   ModoPeriodo,
   ResumoCompletoResponse,
   WeekPresenteismoDTO,
 } from '../../shared/types.js';
+import { getGoogleClientId } from '../auth.js';
 import { ensureDatabaseConnected } from '../db.js';
 import { CaminhaoModel } from '../models/Caminhao.js';
 import { ExpedienteModel } from '../models/Expediente.js';
 import {
+  carregarDetalheDia,
   getOrCreateConfiguracao,
   mapCaminhaoDoc,
   mapExpedienteDoc,
 } from '../services/financeiroService.js';
 
 export const resumoRouter = Router();
+
+// Endpoint único de inicialização: evita 2 chamadas separadas (/auth/me + /expedientes/atual) no cold start
+resumoRouter.get('/bootstrap', async (req, res, next) => {
+  try {
+    await ensureDatabaseConnected();
+    const userId = req.userId;
+    const config = await getOrCreateConfiguracao(userId);
+
+    const dataLocal =
+      typeof req.query.dataLocal === 'string' && isValidDateStr(req.query.dataLocal)
+        ? req.query.dataLocal
+        : typeof req.query.hoje === 'string' && isValidDateStr(req.query.hoje)
+          ? req.query.hoje
+          : getBrazilTodayStr();
+    const horaLocal =
+      typeof req.query.horaLocal === 'string' && isValidHHmm(req.query.horaLocal)
+        ? req.query.horaLocal
+        : getBrazilTimeHHmm();
+
+    const turno = getOperationalShiftInfo(
+      dataLocal,
+      horaLocal,
+      config.horarioInicioExpediente,
+      config.horarioFimExpediente
+    );
+
+    const clientId = getGoogleClientId();
+    const [expedienteAtual, hasLocalData] = await Promise.all([
+      carregarDetalheDia(userId, turno.operationalDate, turno.operationalDate, horaLocal),
+      req.authUser
+        ? Promise.resolve(false)
+        : Promise.all([
+            ExpedienteModel.countDocuments({ userId: 'local' }),
+            CaminhaoModel.countDocuments({ userId: 'local' }),
+          ]).then(([e, c]) => e > 0 || c > 0),
+    ]);
+
+    const auth: AuthMeResponse = {
+      authenticated: Boolean(req.authUser),
+      googleEnabled: Boolean(clientId),
+      googleClientId: clientId,
+      user: req.authUser,
+      hasLocalData,
+    };
+
+    const payload: BootstrapResponse = {
+      auth,
+      expedienteAtual,
+    };
+    res.json(payload);
+  } catch (err) {
+    next(err);
+  }
+});
 
 resumoRouter.get('/resumo', async (req, res, next) => {
   try {
@@ -120,11 +178,15 @@ resumoRouter.get('/resumo', async (req, res, next) => {
       ExpedienteModel.find({
         userId,
         data: { $gte: minExpDate, $lte: maxExpDate },
-      }).lean(),
+      })
+        .select('data semanaInicio status diariaBase statusPresenteismoSemana valorPresenteismoAplicado observacoes')
+        .lean(),
       CaminhaoModel.find({
         userId,
         data: { $gte: minCamDate, $lte: maxCamDate },
-      }).lean(),
+      })
+        .select('expedienteId data horario registradoEm quantidadeCaixas valorComissao identificacao botaoLabel botaoCor')
+        .lean(),
     ]);
 
     const allExps = expDocs.map(mapExpedienteDoc);
@@ -226,15 +288,18 @@ resumoRouter.get('/calendario', async (req, res, next) => {
       ExpedienteModel.find({
         userId,
         data: { $gte: weekStartMin, $lte: weekEndMax },
-      }).lean(),
+      })
+        .select('data semanaInicio status diariaBase statusPresenteismoSemana valorPresenteismoAplicado observacoes')
+        .lean(),
       CaminhaoModel.find({
         userId,
         data: { $gte: inicio, $lte: fim },
-      }).lean(),
+      })
+        .select('data valorComissao')
+        .lean(),
     ]);
 
     const exps = expDocs.map(mapExpedienteDoc);
-    const cams = camDocs.map(mapCaminhaoDoc);
 
     const expByDate = new Map(exps.map((e) => [e.data, e]));
     const expsByWeek = new Map<string, typeof exps>();
@@ -261,7 +326,7 @@ resumoRouter.get('/calendario', async (req, res, next) => {
     };
 
     const camStatsByDate = new Map<string, { total: number; count: number }>();
-    for (const c of cams) {
+    for (const c of camDocs) {
       const prev = camStatsByDate.get(c.data) ?? { total: 0, count: 0 };
       prev.total += Number(c.valorComissao) || 0;
       prev.count += 1;
