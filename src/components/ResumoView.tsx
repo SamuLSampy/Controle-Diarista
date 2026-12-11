@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Coins,
+  Download,
   Loader2,
   TrendingUp,
   Truck,
@@ -21,6 +22,7 @@ import type { ModoPeriodo, ResumoCompletoResponse } from '../../shared/types';
 import { api, prefetchResumo } from '../lib/api';
 import { getCachedResumo, setCachedResumo } from '../lib/cache';
 import { formatBRL, formatDayMonthBR, getLocalTodayStr } from '../lib/format';
+import { ExportModal } from './ExportModal';
 import { PresenteismoBanner } from './PresenteismoBanner';
 
 interface ResumoViewProps {
@@ -45,6 +47,7 @@ export function ResumoView({
   const [loading, setLoading] = useState(
     () => getCachedResumo(cacheScope, 'folha', initialRef) === null
   );
+  const [exportModalOpen, setExportModalOpen] = useState(false);
 
   const reqIdRef = useRef(0);
 
@@ -447,7 +450,27 @@ export function ResumoView({
             <p className="text-[10px] font-medium text-[#777777]">Folgas</p>
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setExportModalOpen(true)}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#262626] bg-black px-4 py-3 text-xs font-bold text-white transition hover:border-[#444444] hover:bg-[#111111] active:scale-[0.99]"
+        >
+          <Download className="h-4 w-4 text-emerald-400" />
+          <span>Exportar Folha (Excel / PDF)</span>
+        </button>
       </section>
+
+      {exportModalOpen && (
+        <ExportModal
+          config={config}
+          initialModo={modo}
+          initialReferencia={referencia}
+          activeShiftDate={activeShiftDate}
+          onClose={() => setExportModalOpen(false)}
+          onNotify={onNotify}
+        />
+      )}
     </div>
   );
 }

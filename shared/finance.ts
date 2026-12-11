@@ -5,6 +5,7 @@ import {
   getFullWeekDates,
   getOperationalWeekStart,
   getShortWeekdayLabelForDate,
+  isPayrollClosingDateByConfig,
 } from './dates.js';
 import type {
   BotaoComissaoDTO,
@@ -13,6 +14,7 @@ import type {
   DetalheComissaoValorDTO,
   DiaSemanaInfo,
   ExpedienteDTO,
+  ExportacaoDiaDTO,
   ModoPeriodo,
   ResumoDiaDTO,
   ResumoPeriodoDTO,
@@ -467,4 +469,88 @@ export function calcularResumoPeriodo(
     detalhePorValor: agruparComissoesPorValor(caminhoesNoPeriodo),
     totalGeral: totalDiarias + totalPresenteismo + totalComissoes,
   };
+}
+
+/**
+ * Monta a lista diária completa de um período (`inicio`..`fim`) para exportação
+ * em Excel e PDF, mantendo 100% de consistência com `calcularResumoPeriodo`.
+ */
+export function montarDiasExportacao(
+  inicio: string,
+  fim: string,
+  allExpedientesCoveringFullWeeks: ExpedienteDTO[],
+  caminhoesNoPeriodo: CaminhaoDTO[],
+  config: ConfiguracaoDTO,
+  todayStr: string
+): ExportacaoDiaDTO[] {
+  const expByDate = new Map<string, ExpedienteDTO>();
+  const byWeek = new Map<string, ExpedienteDTO[]>();
+
+  for (const exp of allExpedientesCoveringFullWeeks) {
+    expByDate.set(exp.data, exp);
+    const wk = getOperationalWeekStart(exp.data, config);
+    const arr = byWeek.get(wk);
+    if (arr) arr.push(exp);
+    else byWeek.set(wk, [exp]);
+  }
+
+  const weekEvals = new Map<string, WeekPresenteismoDTO>();
+  const getWeekEval = (wk: string): WeekPresenteismoDTO => {
+    let cached = weekEvals.get(wk);
+    if (!cached) {
+      cached = avaliarPresenteismoSemana(
+        wk,
+        byWeek.get(wk) ?? [],
+        config,
+        todayStr
+      );
+      weekEvals.set(wk, cached);
+    }
+    return cached;
+  };
+
+  const camStatsByDate = new Map<string, { count: number; total: number }>();
+  for (const c of caminhoesNoPeriodo) {
+    const prev = camStatsByDate.get(c.data) ?? { count: 0, total: 0 };
+    prev.count += 1;
+    prev.total += Number(c.valorComissao) || 0;
+    camStatsByDate.set(c.data, prev);
+  }
+
+  const folgasFixas = new Set(
+    (config.diasFolgaSemana ?? [7]).filter((d) => d >= 1 && d <= 7)
+  );
+
+  const dias: ExportacaoDiaDTO[] = [];
+  let cursor = inicio;
+  let guard = 0;
+
+  while (cursor <= fim && guard < 62) {
+    guard += 1;
+    const exp = expByDate.get(cursor) ?? null;
+    const weekEval = getWeekEval(getOperationalWeekStart(cursor, config));
+    const camStat = camStatsByDate.get(cursor) ?? { count: 0, total: 0 };
+    const diariaBase = exp?.status === 'trabalhado' ? Number(exp.diariaBase) : 0;
+    const presenteismoDia =
+      exp?.status === 'trabalhado' ? weekEval.valorPorDia : 0;
+
+    dias.push({
+      data: cursor,
+      diaSemanaLabel: getShortWeekdayLabelForDate(cursor),
+      status: exp?.status ?? null,
+      ehFolgaFixa: folgasFixas.has(getDayOfWeekISO(cursor)),
+      ehFechamentoFolha: isPayrollClosingDateByConfig(cursor, config),
+      diariaBase,
+      presenteismoDia,
+      statusPresenteismoSemana: weekEval.status,
+      quantidadeCaminhoes: camStat.count,
+      totalComissoes: camStat.total,
+      totalDia: diariaBase + presenteismoDia + camStat.total,
+      observacoes: exp?.observacoes ?? '',
+    });
+
+    cursor = addDays(cursor, 1);
+  }
+
+  return dias;
 }

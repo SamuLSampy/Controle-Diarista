@@ -6,6 +6,7 @@ import type {
   ConfiguracaoDTO,
   CorBotao,
   ExpedienteDetalheResponse,
+  ExportacaoFolhaResponse,
   HealthResponse,
   ModoPeriodo,
   ResumoCompletoResponse,
@@ -290,6 +291,23 @@ export const api = {
       horaLocal,
     });
     return requestJson<CalendarioMesResponse>(`/api/calendario?${qs.toString()}`);
+  },
+
+  getExportacao(params: {
+    modo: ModoPeriodo;
+    referencia?: string;
+  }): Promise<ExportacaoFolhaResponse> {
+    const hoje = getLocalTodayStr();
+    const horaLocal = getLocalTimeHHmm();
+    const qs = new URLSearchParams({
+      hoje,
+      horaLocal,
+      modo: params.modo,
+      referencia: params.referencia ?? hoje,
+    });
+    return requestJson<ExportacaoFolhaResponse>(
+      `/api/exportacao?${qs.toString()}`
+    );
   },
 };
 

@@ -23,12 +23,15 @@ import {
   calcularResumoDia,
   calcularResumoPeriodo,
   calcularResumoSemana,
+  montarDiasExportacao,
 } from '../../shared/finance.js';
 import type {
   AuthMeResponse,
   BootstrapResponse,
   CalendarioDiaDTO,
   CalendarioMesResponse,
+  ConfiguracaoDTO,
+  ExportacaoFolhaResponse,
   ModoPeriodo,
   ResumoCompletoResponse,
   WeekPresenteismoDTO,
@@ -100,68 +103,84 @@ resumoRouter.get('/bootstrap', async (req, res, next) => {
   }
 });
 
+function resolvePeriodoQuery(
+  query: Record<string, unknown>,
+  config: ConfiguracaoDTO
+): {
+  hojeData: string;
+  modo: ModoPeriodo;
+  inicio: string;
+  fim: string;
+  dataFechamento: string | null;
+  label: string;
+} {
+  const rawHoje =
+    typeof query.hoje === 'string' && isValidDateStr(query.hoje)
+      ? query.hoje
+      : getBrazilTodayStr();
+  const horaLocal =
+    typeof query.horaLocal === 'string' && isValidHHmm(query.horaLocal)
+      ? query.horaLocal
+      : getBrazilTimeHHmm();
+
+  const hojeData =
+    typeof query.hoje === 'string' &&
+    isValidDateStr(query.hoje) &&
+    query.turnoResolvido === '1'
+      ? query.hoje
+      : getOperationalShiftInfo(
+          rawHoje,
+          horaLocal,
+          config.horarioInicioExpediente,
+          config.horarioFimExpediente
+        ).operationalDate;
+
+  const modo: ModoPeriodo =
+    query.modo === 'calendario' ? 'calendario' : 'folha';
+
+  const refData =
+    typeof query.referencia === 'string' && isValidDateStr(query.referencia)
+      ? query.referencia
+      : hojeData;
+
+  let inicio: string;
+  let fim: string;
+  let dataFechamento: string | null = null;
+  let label: string;
+
+  if (modo === 'folha') {
+    const cycle = getActivePayrollCycleBounds(refData, config);
+    inicio = cycle.inicio;
+    fim = cycle.fim;
+    dataFechamento = cycle.dataFechamento;
+    label =
+      config.tipoFechamentoFolha === 'semanal'
+        ? `Folha Semanal • ${formatShortDateBR(inicio)} a ${formatShortDateBR(fim)}`
+        : `Ciclo ${formatShortDateBR(inicio)} a ${formatShortDateBR(fim)}`;
+  } else {
+    const { year, month } = parseDateStr(refData);
+    const bounds = getCalendarMonthBounds(year, month);
+    inicio = bounds.inicio;
+    fim = bounds.fim;
+    const closingDates = getClosingDatesInMonth(year, month, config);
+    dataFechamento = closingDates[0] ?? null;
+    label = `${MONTH_NAMES_PT[month - 1]} ${year}`;
+  }
+
+  return { hojeData, modo, inicio, fim, dataFechamento, label };
+}
+
 resumoRouter.get('/resumo', async (req, res, next) => {
   try {
     await ensureDatabaseConnected();
     const userId = req.userId;
     const config = await getOrCreateConfiguracao(userId);
 
-    const rawHoje =
-      typeof req.query.hoje === 'string' && isValidDateStr(req.query.hoje)
-        ? req.query.hoje
-        : getBrazilTodayStr();
-    const horaLocal =
-      typeof req.query.horaLocal === 'string' && isValidHHmm(req.query.horaLocal)
-        ? req.query.horaLocal
-        : getBrazilTimeHHmm();
-
-    // Se o cliente não passou um 'hoje' operacional explícito, respeita o turno noturno
-    const hojeData =
-      typeof req.query.hoje === 'string' &&
-      isValidDateStr(req.query.hoje) &&
-      req.query.turnoResolvido === '1'
-        ? req.query.hoje
-        : getOperationalShiftInfo(
-            rawHoje,
-            horaLocal,
-            config.horarioInicioExpediente,
-            config.horarioFimExpediente
-          ).operationalDate;
-
-    const modo: ModoPeriodo =
-      req.query.modo === 'calendario' ? 'calendario' : 'folha';
-
-    const refData =
-      typeof req.query.referencia === 'string' && isValidDateStr(req.query.referencia)
-        ? req.query.referencia
-        : hojeData;
+    const { hojeData, modo, inicio, fim, dataFechamento, label } =
+      resolvePeriodoQuery(req.query as Record<string, unknown>, config);
 
     const currentWeekStart = getOperationalWeekStart(hojeData, config);
     const currentWeekEnd = addDays(currentWeekStart, 6);
-
-    let inicio: string;
-    let fim: string;
-    let dataFechamento: string | null = null;
-    let label: string;
-
-    if (modo === 'folha') {
-      const cycle = getActivePayrollCycleBounds(refData, config);
-      inicio = cycle.inicio;
-      fim = cycle.fim;
-      dataFechamento = cycle.dataFechamento;
-      label =
-        config.tipoFechamentoFolha === 'semanal'
-          ? `Folha Semanal • ${formatShortDateBR(inicio)} a ${formatShortDateBR(fim)}`
-          : `Ciclo ${formatShortDateBR(inicio)} a ${formatShortDateBR(fim)}`;
-    } else {
-      const { year, month } = parseDateStr(refData);
-      const bounds = getCalendarMonthBounds(year, month);
-      inicio = bounds.inicio;
-      fim = bounds.fim;
-      const closingDates = getClosingDatesInMonth(year, month, config);
-      dataFechamento = closingDates[0] ?? null;
-      label = `${MONTH_NAMES_PT[month - 1]} ${year}`;
-    }
 
     const periodoWeekStart = getOperationalWeekStart(inicio, config);
     const periodoWeekEnd = addDays(getOperationalWeekStart(fim, config), 6);
@@ -379,6 +398,72 @@ resumoRouter.get('/calendario', async (req, res, next) => {
     };
 
     res.json(response);
+  } catch (err) {
+    next(err);
+  }
+});
+
+resumoRouter.get('/exportacao', async (req, res, next) => {
+  try {
+    await ensureDatabaseConnected();
+    const userId = req.userId;
+    const config = await getOrCreateConfiguracao(userId);
+
+    const { hojeData, modo, inicio, fim, dataFechamento, label } =
+      resolvePeriodoQuery(req.query as Record<string, unknown>, config);
+
+    const periodoWeekStart = getOperationalWeekStart(inicio, config);
+    const periodoWeekEnd = addDays(getOperationalWeekStart(fim, config), 6);
+
+    const [expDocs, camDocs] = await Promise.all([
+      ExpedienteModel.find({
+        userId,
+        data: { $gte: periodoWeekStart, $lte: periodoWeekEnd },
+      })
+        .select('data semanaInicio status diariaBase statusPresenteismoSemana valorPresenteismoAplicado observacoes')
+        .lean(),
+      CaminhaoModel.find({
+        userId,
+        data: { $gte: inicio, $lte: fim },
+      })
+        .select('expedienteId data horario registradoEm quantidadeCaixas valorComissao identificacao botaoLabel botaoCor')
+        .sort({ data: 1, registradoEm: 1 })
+        .lean(),
+    ]);
+
+    const exps = expDocs.map(mapExpedienteDoc);
+    const caminhoes = camDocs.map(mapCaminhaoDoc);
+
+    const periodo = calcularResumoPeriodo(
+      { modo, inicio, fim, dataFechamento, label },
+      exps,
+      caminhoes,
+      config,
+      hojeData
+    );
+
+    const dias = montarDiasExportacao(
+      inicio,
+      fim,
+      exps,
+      caminhoes,
+      config,
+      hojeData
+    );
+
+    const payload: ExportacaoFolhaResponse = {
+      geradoEm: new Date().toISOString(),
+      hojeData,
+      usuario: req.authUser
+        ? { nome: req.authUser.nome, email: req.authUser.email }
+        : null,
+      config,
+      periodo,
+      dias,
+      caminhoes,
+    };
+
+    res.json(payload);
   } catch (err) {
     next(err);
   }

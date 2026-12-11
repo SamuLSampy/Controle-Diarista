@@ -21,7 +21,12 @@ import {
   avaliarPresenteismoSemana,
   calcularComissaoPorCaixas,
   calcularResumoPeriodo,
+  montarDiasExportacao,
 } from '../shared/finance.js';
+import {
+  buildExcelWorkbook,
+  buildExportFilename,
+} from '../src/lib/exportacao.js';
 import type {
   BotaoComissaoDTO,
   CaminhaoDTO,
@@ -556,4 +561,129 @@ test('mapCaminhaoDoc lida com registradoEm ausente ou inválido sem lançar Inva
     valorComissao: 5,
   });
   assert.ok(!Number.isNaN(new Date(mappedInvalid.registradoEm).getTime()));
+});
+
+test('montarDiasExportacao bate exatamente com calcularResumoPeriodo', () => {
+  const cfg = {
+    ...DEFAULT_CONFIG,
+    tipoFechamentoFolha: 'semanal' as const,
+    diaSemanaFechamento: 4, // Quinta
+    diasFolgaSemana: [6], // Sábado
+    metaDiasSemana: 6,
+  };
+  const inicio = '2026-12-03';
+  const fim = '2026-12-09';
+  const exps: ExpedienteDTO[] = [
+    makeExpediente('2026-12-03', 'trabalhado'),
+    makeExpediente('2026-12-04', 'trabalhado'),
+    makeExpediente('2026-12-06', 'trabalhado'),
+    makeExpediente('2026-12-07', 'trabalhado'),
+    makeExpediente('2026-12-08', 'trabalhado'),
+    makeExpediente('2026-12-09', 'trabalhado'),
+  ];
+  const cams: CaminhaoDTO[] = [
+    makeCaminhao('2026-12-03', 10),
+    makeCaminhao('2026-12-06', 5),
+    makeCaminhao('2026-12-06', 10),
+  ];
+
+  const resumo = calcularResumoPeriodo(
+    {
+      modo: 'folha',
+      inicio,
+      fim,
+      dataFechamento: '2026-12-10',
+      label: 'Folha Semanal • 03/12 a 09/12',
+    },
+    exps,
+    cams,
+    cfg,
+    '2026-12-11'
+  );
+  const dias = montarDiasExportacao(inicio, fim, exps, cams, cfg, '2026-12-11');
+
+  assert.equal(dias.length, 7);
+  assert.equal(dias[0].data, '2026-12-03');
+  assert.equal(dias[0].ehFechamentoFolha, true);
+  assert.equal(dias[2].data, '2026-12-05'); // Sábado
+  assert.equal(dias[2].ehFolgaFixa, true);
+
+  const somaDiarias = dias.reduce((acc, d) => acc + d.diariaBase, 0);
+  const somaPres = dias.reduce((acc, d) => acc + d.presenteismoDia, 0);
+  const somaCom = dias.reduce((acc, d) => acc + d.totalComissoes, 0);
+  const somaTotal = dias.reduce((acc, d) => acc + d.totalDia, 0);
+  const somaCam = dias.reduce((acc, d) => acc + d.quantidadeCaminhoes, 0);
+
+  assert.equal(somaDiarias, resumo.totalDiarias);
+  assert.equal(somaPres, resumo.totalPresenteismo);
+  assert.equal(somaCom, resumo.totalComissoes);
+  assert.equal(somaTotal, resumo.totalGeral);
+  assert.equal(somaCam, resumo.totalCaminhoes);
+});
+
+test('buildExcelWorkbook gera 3 abas com totais exatos e respeita incluirCaminhoes=false', async () => {
+  const cfg = { ...DEFAULT_CONFIG };
+  const inicio = '2026-12-03';
+  const fim = '2026-12-09';
+  const exps: ExpedienteDTO[] = [
+    makeExpediente('2026-12-03', 'trabalhado'),
+    makeExpediente('2026-12-04', 'trabalhado'),
+  ];
+  const cams: CaminhaoDTO[] = [
+    { ...makeCaminhao('2026-12-03', 10), horario: '23:10', quantidadeCaixas: 850, identificacao: 'ABC-1234', botaoLabel: '800+ caixas' },
+    { ...makeCaminhao('2026-12-04', 5), horario: '01:20', quantidadeCaixas: 400, identificacao: '', botaoLabel: '< 800 caixas' },
+  ];
+
+  const periodo = calcularResumoPeriodo(
+    {
+      modo: 'folha',
+      inicio,
+      fim,
+      dataFechamento: '2026-12-10',
+      label: 'Folha Semanal • 03/12 a 09/12',
+    },
+    exps,
+    cams,
+    cfg,
+    '2026-12-11'
+  );
+  const dias = montarDiasExportacao(inicio, fim, exps, cams, cfg, '2026-12-11');
+
+  const payload = {
+    geradoEm: '2026-12-11T20:00:00.000Z',
+    hojeData: '2026-12-11',
+    usuario: { nome: 'Samuel', email: 'samuel@exemplo.com' },
+    config: cfg,
+    periodo,
+    dias,
+    caminhoes: cams,
+  };
+
+  assert.equal(buildExportFilename(periodo, 'xlsx'), 'folha_2026-12-03_a_2026-12-09.xlsx');
+  assert.equal(
+    buildExportFilename({ ...periodo, modo: 'calendario', inicio: '2026-12-01' }, 'pdf'),
+    'mes_2026-12.pdf'
+  );
+
+  const { XLSX, wb } = await buildExcelWorkbook(payload, { incluirCaminhoes: true });
+  assert.deepEqual(wb.SheetNames, ['Resumo', 'Diário', 'Caminhões']);
+
+  const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'buffer' }) as Buffer;
+  const parsed = XLSX.read(buf, { type: 'buffer' });
+  const diarioRows = XLSX.utils.sheet_to_json<(string | number)[]>(parsed.Sheets['Diário'], { header: 1 });
+  // 1 cabeçalho + 7 dias + 1 linha TOTAL = 9
+  assert.equal(diarioRows.length, 9);
+  const totalRow = diarioRows[8];
+  assert.equal(totalRow[0], 'TOTAL');
+  assert.equal(totalRow[3], periodo.totalDiarias);
+  assert.equal(totalRow[6], periodo.totalComissoes);
+  assert.equal(totalRow[7], periodo.totalGeral);
+
+  const camRows = XLSX.utils.sheet_to_json<(string | number)[]>(parsed.Sheets['Caminhões'], { header: 1 });
+  // 1 cabeçalho + 2 caminhões + 1 TOTAL = 4
+  assert.equal(camRows.length, 4);
+  assert.equal(camRows[3][3], 15);
+
+  const { wb: wbSemCam } = await buildExcelWorkbook(payload, { incluirCaminhoes: false });
+  assert.deepEqual(wbSemCam.SheetNames, ['Resumo', 'Diário']);
 });

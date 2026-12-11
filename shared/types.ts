@@ -236,3 +236,31 @@ export interface HealthResponse {
   dbName: string;
   lastError: string | null;
 }
+
+export interface ExportacaoDiaDTO {
+  data: string;
+  diaSemanaLabel: string;
+  status: StatusExpediente | null;
+  ehFolgaFixa: boolean;
+  ehFechamentoFolha: boolean;
+  diariaBase: number;
+  presenteismoDia: number;
+  statusPresenteismoSemana: StatusPresenteismo;
+  quantidadeCaminhoes: number;
+  totalComissoes: number;
+  totalDia: number;
+  observacoes: string;
+}
+
+export interface ExportacaoFolhaResponse {
+  geradoEm: string;
+  hojeData: string;
+  usuario: {
+    nome: string;
+    email: string;
+  } | null;
+  config: ConfiguracaoDTO;
+  periodo: ResumoPeriodoDTO;
+  dias: ExportacaoDiaDTO[];
+  caminhoes: CaminhaoDTO[];
+}
