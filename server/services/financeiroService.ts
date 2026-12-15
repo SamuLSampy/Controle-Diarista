@@ -311,7 +311,7 @@ export async function recalcularTodasSemanas(
 export async function carregarDetalheDia(
   userId: string,
   data: string,
-  todayStr: string,
+  calendarDateStr?: string,
   horaLocal?: string
 ): Promise<ExpedienteDetalheResponse> {
   const config = await getOrCreateConfiguracao(userId);
@@ -319,6 +319,16 @@ export async function carregarDetalheDia(
     data,
     config
   );
+
+  const refCalendarDate = calendarDateStr || getBrazilTodayStr();
+  const refHora = horaLocal || getBrazilTimeHHmm();
+  const turnoInfo = getOperationalShiftInfo(
+    refCalendarDate,
+    refHora,
+    config.horarioInicioExpediente,
+    config.horarioFimExpediente
+  );
+  const operationalToday = turnoInfo.operationalDate;
 
   const [weekDocs, caminhaoDocs] = await Promise.all([
     ExpedienteModel.find({
@@ -338,7 +348,7 @@ export async function carregarDetalheDia(
     semanaInicio,
     expedientesSemana,
     config,
-    todayStr
+    operationalToday
   );
 
   const expediente = expedientesSemana.find((e) => e.data === data) ?? null;
@@ -355,15 +365,6 @@ export async function carregarDetalheDia(
     caminhoes,
     presenteismoSemana,
     config
-  );
-
-  const refDate = todayStr || getBrazilTodayStr();
-  const refHora = horaLocal || getBrazilTimeHHmm();
-  const turnoInfo = getOperationalShiftInfo(
-    refDate,
-    refHora,
-    config.horarioInicioExpediente,
-    config.horarioFimExpediente
   );
 
   return {

@@ -44,7 +44,7 @@ expedientesRouter.get('/atual', async (req, res, next) => {
     const detalhe = await carregarDetalheDia(
       userId,
       turno.operationalDate,
-      turno.operationalDate,
+      dataLocal,
       horaLocal
     );
     res.json(detalhe);
@@ -62,9 +62,9 @@ expedientesRouter.get('/:data', async (req, res, next) => {
     }
 
     await ensureDatabaseConnected();
-    const hoje = resolveHoje(req.query.hoje);
+    const dataLocal = resolveHoje(req.query.dataLocal ?? req.query.hoje);
     const horaLocal = resolveHora(req.query.horaLocal);
-    const detalhe = await carregarDetalheDia(req.userId, data, hoje, horaLocal);
+    const detalhe = await carregarDetalheDia(req.userId, data, dataLocal, horaLocal);
     res.json(detalhe);
   } catch (err) {
     next(err);
@@ -91,8 +91,16 @@ expedientesRouter.put('/:data', async (req, res, next) => {
     await ensureDatabaseConnected();
     const userId = req.userId;
     const config = await getOrCreateConfiguracao(userId);
-    const hoje = resolveHoje(req.query.hoje ?? body.hoje);
+    const dataLocal = resolveHoje(
+      req.query.dataLocal ?? req.query.hoje ?? body.dataLocal ?? body.hoje
+    );
     const horaLocal = resolveHora(req.query.horaLocal ?? body.horaLocal);
+    const turno = getOperationalShiftInfo(
+      dataLocal,
+      horaLocal,
+      config.horarioInicioExpediente,
+      config.horarioFimExpediente
+    );
     const semanaInicio = getOperationalWeekStart(data, config);
 
     const existing = await ExpedienteModel.findOne({ userId, data }).lean();
@@ -130,8 +138,8 @@ expedientesRouter.put('/:data', async (req, res, next) => {
       { upsert: true, new: true }
     );
 
-    await recalcularPresenteismoSemana(userId, semanaInicio, config, hoje);
-    const detalhe = await carregarDetalheDia(userId, data, hoje, horaLocal);
+    await recalcularPresenteismoSemana(userId, semanaInicio, config, turno.operationalDate);
+    const detalhe = await carregarDetalheDia(userId, data, dataLocal, horaLocal);
     res.json(detalhe);
   } catch (err) {
     next(err);
@@ -149,13 +157,19 @@ expedientesRouter.delete('/:data', async (req, res, next) => {
     await ensureDatabaseConnected();
     const userId = req.userId;
     const config = await getOrCreateConfiguracao(userId);
-    const hoje = resolveHoje(req.query.hoje);
+    const dataLocal = resolveHoje(req.query.dataLocal ?? req.query.hoje);
     const horaLocal = resolveHora(req.query.horaLocal);
+    const turno = getOperationalShiftInfo(
+      dataLocal,
+      horaLocal,
+      config.horarioInicioExpediente,
+      config.horarioFimExpediente
+    );
     const semanaInicio = getOperationalWeekStart(data, config);
 
     await ExpedienteModel.deleteOne({ userId, data });
-    await recalcularPresenteismoSemana(userId, semanaInicio, config, hoje);
-    const detalhe = await carregarDetalheDia(userId, data, hoje, horaLocal);
+    await recalcularPresenteismoSemana(userId, semanaInicio, config, turno.operationalDate);
+    const detalhe = await carregarDetalheDia(userId, data, dataLocal, horaLocal);
     res.json(detalhe);
   } catch (err) {
     next(err);

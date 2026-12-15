@@ -1,4 +1,4 @@
-const CACHE_NAME = 'diarias-log-v3';
+const CACHE_NAME = 'diarias-log-v4';
 const STATIC_SHELL = [
   '/',
   '/manifest.webmanifest',

@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Coins,
   Calendar,
   ChevronLeft,
   ChevronRight,
-  Coins,
   Download,
   Loader2,
+  RotateCcw,
   TrendingUp,
   Truck,
   Wallet,
 } from 'lucide-react';
 import {
   formatDateStr,
+  getActivePayrollCycleBounds,
   getClosingDateForMonth,
   getWeekdayLabelISO,
   parseDateStr,
@@ -102,6 +104,10 @@ export function ResumoView({
   }, [cacheScope, modo, referencia, onNotify]);
 
   useEffect(() => {
+    setReferencia(activeShiftDate || getLocalTodayStr());
+  }, [activeShiftDate]);
+
+  useEffect(() => {
     loadResumo();
   }, [loadResumo, refreshTrigger]);
 
@@ -145,6 +151,16 @@ export function ResumoView({
   const pctDiarias = Math.round((periodo.totalDiarias / totalBase) * 100);
   const pctPres = Math.round((periodo.totalPresenteismo / totalBase) * 100);
   const pctCom = Math.max(0, 100 - pctDiarias - pctPres);
+
+  const currentPeriodTarget =
+    modo === 'folha'
+      ? getActivePayrollCycleBounds(activeShiftDate || getLocalTodayStr(), config).fim
+      : `${parseDateStr(activeShiftDate || getLocalTodayStr()).year}-${parseDateStr(activeShiftDate || getLocalTodayStr()).month}`;
+  const isViewingCurrentPeriod =
+    modo === 'folha'
+      ? periodo.fim === currentPeriodTarget
+      : `${parseDateStr(periodo.inicio).year}-${parseDateStr(periodo.inicio).month}` ===
+        currentPeriodTarget;
 
   return (
     <div className="space-y-4">
@@ -307,6 +323,18 @@ export function ResumoView({
               <span>{periodo.label}</span>
               {loading && (
                 <Loader2 className="h-3 w-3 animate-spin text-[#888888]" />
+              )}
+              {!isViewingCurrentPeriod && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setReferencia(activeShiftDate || getLocalTodayStr())
+                  }
+                  className="inline-flex items-center gap-1 rounded border border-[#333333] bg-[#141414] px-1.5 py-0.5 text-[10px] font-semibold text-white hover:border-white/50"
+                >
+                  <RotateCcw className="h-2.5 w-2.5" />
+                  Atual
+                </button>
               )}
             </p>
             <p className="flex items-center justify-center gap-1 text-[11px] text-[#888888]">

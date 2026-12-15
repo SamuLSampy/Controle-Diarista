@@ -113,12 +113,13 @@ export function getBrazilTodayStr(now: Date = new Date()): string {
 }
 
 export function getBrazilTimeHHmm(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('pt-BR', {
+  const formatted = new Intl.DateTimeFormat('pt-BR', {
     timeZone: BRAZIL_TZ,
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false,
+    hourCycle: 'h23',
   }).format(now);
+  return formatted.startsWith('24:') ? `00:${formatted.slice(3)}` : formatted;
 }
 
 export function isOvernightShift(inicioHHmm: string, fimHHmm: string): boolean {

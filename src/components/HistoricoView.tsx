@@ -18,6 +18,7 @@ import {
   getClosingDatesInMonth,
   getDayOfWeekISO,
   getDaysInMonth,
+  getOperationalShiftInfo,
   getWeekdayLabelISO,
   isPayrollClosingDateByConfig,
   parseDateStr,
@@ -46,6 +47,7 @@ import {
   formatBRL,
   formatDateLongLabel,
   formatDayMonthBR,
+  getLocalTimeHHmm,
   getLocalTodayStr,
 } from '../lib/format';
 import { CaminhaoEditModal } from './CaminhaoEditModal';
@@ -182,7 +184,7 @@ export function HistoricoView({
       setLoadingDay(!cached);
 
       try {
-        const res = await api.getExpediente(dateStr, activeShiftDate);
+        const res = await api.getExpediente(dateStr);
         if (reqId !== dayReqIdRef.current) return;
         setDayDetail(res);
         setObsInput(res.expediente?.observacoes ?? '');
@@ -199,8 +201,17 @@ export function HistoricoView({
         }
       }
     },
-    [cacheScope, activeShiftDate, onNotify]
+    [cacheScope, onNotify]
   );
+
+  // Sempre que o turno operacional ativo mudar (bootstrap ou virada de turno), volta ao mês e dia atuais
+  useEffect(() => {
+    if (!activeShiftDate) return;
+    const p = parseDateStr(activeShiftDate);
+    setAno(p.year);
+    setMes(p.month);
+    setSelectedDate(activeShiftDate);
+  }, [activeShiftDate]);
 
   useEffect(() => {
     loadCalendar();
@@ -221,11 +232,18 @@ export function HistoricoView({
   };
 
   const handleGoToday = () => {
-    const t = activeShiftDate || getLocalTodayStr();
-    const p = parseDateStr(t);
+    const liveDate = config
+      ? getOperationalShiftInfo(
+          getLocalTodayStr(),
+          getLocalTimeHHmm(),
+          config.horarioInicioExpediente,
+          config.horarioFimExpediente
+        ).operationalDate
+      : activeShiftDate || getLocalTodayStr();
+    const p = parseDateStr(liveDate);
     setAno(p.year);
     setMes(p.month);
-    setSelectedDate(t);
+    setSelectedDate(liveDate);
   };
 
   const syncAfterMutation = async (updatedDay: ExpedienteDetalheResponse) => {
@@ -239,14 +257,10 @@ export function HistoricoView({
   const handleSavePresenca = async (status: StatusExpediente) => {
     setSaving(true);
     try {
-      const updated = await api.saveExpediente(
-        selectedDate,
-        {
-          status,
-          observacoes: obsInput.trim(),
-        },
-        activeShiftDate
-      );
+      const updated = await api.saveExpediente(selectedDate, {
+        status,
+        observacoes: obsInput.trim(),
+      });
       await syncAfterMutation(updated);
       const label =
         status === 'trabalhado'
@@ -268,7 +282,7 @@ export function HistoricoView({
   const handleClearDay = async () => {
     setSaving(true);
     try {
-      const updated = await api.deleteExpediente(selectedDate, activeShiftDate);
+      const updated = await api.deleteExpediente(selectedDate);
       await syncAfterMutation(updated);
       onNotify('info', `Presença de ${formatDayMonthBR(selectedDate)} limpa.`);
     } catch (err) {
@@ -285,14 +299,10 @@ export function HistoricoView({
     if (!dayDetail?.expediente) return;
     setSaving(true);
     try {
-      const updated = await api.saveExpediente(
-        selectedDate,
-        {
-          status: dayDetail.expediente.status,
-          observacoes: obsInput.trim(),
-        },
-        activeShiftDate
-      );
+      const updated = await api.saveExpediente(selectedDate, {
+        status: dayDetail.expediente.status,
+        observacoes: obsInput.trim(),
+      });
       await syncAfterMutation(updated);
       onNotify('success', 'Observação salva.');
     } catch (err) {
@@ -360,7 +370,7 @@ export function HistoricoView({
   ) => {
     setSaving(true);
     try {
-      const res = await api.updateCaminhao(id, payload, activeShiftDate);
+      const res = await api.updateCaminhao(id, payload);
       setEditingCaminhao(null);
       await syncAfterMutation(res.dia);
       onNotify('success', 'Caminhão atualizado!');
@@ -377,7 +387,7 @@ export function HistoricoView({
   const handleDeleteTruck = async (id: string) => {
     setSaving(true);
     try {
-      const res = await api.deleteCaminhao(id, activeShiftDate);
+      const res = await api.deleteCaminhao(id);
       setConfirmDeleteId(null);
       await syncAfterMutation(res.dia);
       onNotify('info', 'Caminhão excluído.');

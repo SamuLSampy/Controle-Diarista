@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { parseDateStr } from '../shared/dates';
+import { getOperationalShiftInfo, parseDateStr } from '../shared/dates';
 import type {
   AuthMeResponse,
   ConfiguracaoDTO,
@@ -24,30 +24,43 @@ import {
 import {
   getCachedAuth,
   getCachedExpediente,
-  getLatestCachedExpediente,
+  getLatestCachedConfig,
   invalidateFinancialCaches,
   resolveCacheScope,
   setCachedAuth,
   setCachedExpediente,
 } from './lib/cache';
-import { getLocalTodayStr } from './lib/format';
+import { getLocalTimeHHmm, getLocalTodayStr } from './lib/format';
+
+function computeLiveOperationalDate(cfg: ConfiguracaoDTO | null): string {
+  const today = getLocalTodayStr();
+  if (!cfg) return today;
+  return getOperationalShiftInfo(
+    today,
+    getLocalTimeHHmm(),
+    cfg.horarioInicioExpediente,
+    cfg.horarioFimExpediente
+  ).operationalDate;
+}
 
 export function App() {
   const initialAuth = getCachedAuth();
   const initialScope = resolveCacheScope(initialAuth);
-  const initialExp = getLatestCachedExpediente(initialScope);
+  const initialConfig = getLatestCachedConfig(initialScope);
+  const initialShiftDate = computeLiveOperationalDate(initialConfig);
+  const initialExp = getCachedExpediente(initialScope, initialShiftDate);
 
   const [activeTab, setActiveTab] = useState<AppTab>('expediente');
   const [selectedShiftDate, setSelectedShiftDate] = useState<string | null>(
-    () => initialExp?.data ?? null
+    () => initialShiftDate
   );
   const [activeShiftDate, setActiveShiftDate] = useState<string>(
-    () => initialExp?.turnoInfo.operationalDate ?? getLocalTodayStr()
+    () => initialShiftDate
   );
   const [expedienteAtual, setExpedienteAtual] =
     useState<ExpedienteDetalheResponse | null>(() => initialExp);
   const [config, setConfig] = useState<ConfiguracaoDTO | null>(
-    () => initialExp?.config ?? null
+    () => initialExp?.config ?? initialConfig
   );
   const [auth, setAuth] = useState<AuthMeResponse | null>(() => initialAuth);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
@@ -156,7 +169,7 @@ export function App() {
 
       try {
         const detalhe = explicitDate
-          ? await api.getExpediente(explicitDate, activeShiftDate)
+          ? await api.getExpediente(explicitDate)
           : await api.getExpedienteAtual();
 
         if (reqId !== expReqIdRef.current) return;
@@ -184,27 +197,51 @@ export function App() {
         }
       }
     },
-    [activeShiftDate, cacheScope, expedienteAtual, notify]
+    [cacheScope, expedienteAtual, notify]
   );
 
   useEffect(() => {
     loadBootstrap();
   }, []);
 
-  // Revalida o turno ativo quando o app volta ao foco (ex.: virou o horário ou reabriu PWA)
+  // Revalida o turno ativo quando o app volta ao foco/visibilidade (ex.: virou o turno ou reabriu PWA)
   useEffect(() => {
-    const onFocus = () => {
-      if (!selectedShiftDate || selectedShiftDate === activeShiftDate) {
+    const syncActiveShiftOnResume = () => {
+      if (document.visibilityState === 'hidden') return;
+      const liveDate = computeLiveOperationalDate(config);
+      if (liveDate !== activeShiftDate) {
+        setActiveShiftDate(liveDate);
+        setSelectedShiftDate(liveDate);
+        setRefreshTrigger((v) => v + 1);
+        loadExpediente(null);
+      } else if (!selectedShiftDate || selectedShiftDate === activeShiftDate) {
         loadExpediente(null);
       }
     };
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [selectedShiftDate, activeShiftDate, loadExpediente]);
+    window.addEventListener('focus', syncActiveShiftOnResume);
+    window.addEventListener('pageshow', syncActiveShiftOnResume);
+    document.addEventListener('visibilitychange', syncActiveShiftOnResume);
+    return () => {
+      window.removeEventListener('focus', syncActiveShiftOnResume);
+      window.removeEventListener('pageshow', syncActiveShiftOnResume);
+      document.removeEventListener('visibilitychange', syncActiveShiftOnResume);
+    };
+  }, [config, selectedShiftDate, activeShiftDate, loadExpediente]);
 
   const handleSelectExpedienteDate = (dateStr: string) => {
     setSelectedShiftDate(dateStr);
     loadExpediente(dateStr);
+  };
+
+  const handleGoCurrentShift = () => {
+    const liveDate = computeLiveOperationalDate(config);
+    setActiveShiftDate(liveDate);
+    setSelectedShiftDate(liveDate);
+    const cached = getCachedExpediente(cacheScope, liveDate);
+    if (cached) {
+      setExpedienteAtual(cached);
+    }
+    loadExpediente(null);
   };
 
   const handleHojeUpdated = (novoDetalhe: ExpedienteDetalheResponse) => {
@@ -289,6 +326,7 @@ export function App() {
             activeShiftDate={activeShiftDate}
             loading={loadingHoje}
             onSelectDate={handleSelectExpedienteDate}
+            onGoCurrentShift={handleGoCurrentShift}
             onUpdated={handleHojeUpdated}
             onOpenCustomButtons={() => {
               setFocusConfigSection('botoes');

@@ -41,6 +41,7 @@ interface ExpedienteViewProps {
   activeShiftDate: string;
   loading: boolean;
   onSelectDate: (dateStr: string) => void;
+  onGoCurrentShift: () => void;
   onUpdated: (novoDetalhe: ExpedienteDetalheResponse) => void;
   onOpenCustomButtons: () => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
@@ -51,6 +52,7 @@ export function ExpedienteView({
   activeShiftDate,
   loading,
   onSelectDate,
+  onGoCurrentShift,
   onUpdated,
   onOpenCustomButtons,
   onNotify,
@@ -144,11 +146,7 @@ export function ExpedienteView({
     setConfirmFaltaOpen(false);
     setSubmitting(true);
     try {
-      const updated = await api.saveExpediente(
-        data,
-        { status },
-        activeShiftDate
-      );
+      const updated = await api.saveExpediente(data, { status });
       onUpdated(updated);
       triggerHaptic();
       onNotify(
@@ -172,7 +170,7 @@ export function ExpedienteView({
   const handleClearDay = async (msg = 'Dia reativado para o expediente normal.') => {
     setSubmitting(true);
     try {
-      const updated = await api.deleteExpediente(data, activeShiftDate);
+      const updated = await api.deleteExpediente(data);
       onUpdated(updated);
       triggerHaptic();
       onNotify('info', msg);
@@ -242,7 +240,7 @@ export function ExpedienteView({
   ) => {
     setSubmitting(true);
     try {
-      const res = await api.updateCaminhao(id, payload, activeShiftDate);
+      const res = await api.updateCaminhao(id, payload);
       onUpdated(res.dia);
       setEditingCaminhao(null);
       onNotify('success', 'Caminhão atualizado!');
@@ -259,7 +257,7 @@ export function ExpedienteView({
   const handleDeleteTruck = async (id: string) => {
     setSubmitting(true);
     try {
-      const res = await api.deleteCaminhao(id, activeShiftDate);
+      const res = await api.deleteCaminhao(id);
       onUpdated(res.dia);
       setConfirmDeleteId(null);
       onNotify('info', 'Caminhão removido.');
@@ -330,7 +328,7 @@ export function ExpedienteView({
             {!isCurrentActiveShift && (
               <button
                 type="button"
-                onClick={() => onSelectDate(activeShiftDate)}
+                onClick={onGoCurrentShift}
                 className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-black hover:bg-[#E5E5E5]"
               >
                 <RotateCcw className="h-3 w-3" />

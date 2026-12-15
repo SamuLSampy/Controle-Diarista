@@ -47,7 +47,9 @@ caminhoesRouter.post('/', async (req, res, next) => {
     await ensureDatabaseConnected();
     const config = await getOrCreateConfiguracao(userId);
 
-    const dataLocal = resolveHoje(req.query.hoje ?? body.hoje);
+    const dataLocal = resolveHoje(
+      req.query.dataLocal ?? req.query.hoje ?? body.dataLocal ?? body.hoje
+    );
     const horaLocal = resolveHora(req.query.horaLocal ?? body.horaLocal);
     const turno = getOperationalShiftInfo(
       dataLocal,
@@ -161,7 +163,7 @@ caminhoesRouter.post('/', async (req, res, next) => {
     const dia = await carregarDetalheDia(
       userId,
       data,
-      turno.operationalDate,
+      dataLocal,
       horaLocal
     );
     res.status(201).json({
@@ -191,7 +193,9 @@ caminhoesRouter.put('/:id', async (req, res, next) => {
 
     const config = await getOrCreateConfiguracao(userId);
     const body = req.body ?? {};
-    const hoje = resolveHoje(req.query.hoje ?? body.hoje);
+    const dataLocal = resolveHoje(
+      req.query.dataLocal ?? req.query.hoje ?? body.dataLocal ?? body.hoje
+    );
     const horaLocal = resolveHora(req.query.horaLocal ?? body.horaLocal);
 
     let quantidadeCaixas = existing.quantidadeCaixas;
@@ -259,7 +263,7 @@ caminhoesRouter.put('/:id', async (req, res, next) => {
     existing.valorComissao = valorComissao;
     await existing.save();
 
-    const dia = await carregarDetalheDia(userId, existing.data, hoje, horaLocal);
+    const dia = await carregarDetalheDia(userId, existing.data, dataLocal, horaLocal);
     res.json({
       caminhao: mapCaminhaoDoc(existing),
       dia,
@@ -288,9 +292,9 @@ caminhoesRouter.delete('/:id', async (req, res, next) => {
       return;
     }
 
-    const hoje = resolveHoje(req.query.hoje);
+    const dataLocal = resolveHoje(req.query.dataLocal ?? req.query.hoje);
     const horaLocal = resolveHora(req.query.horaLocal);
-    const dia = await carregarDetalheDia(userId, deleted.data, hoje, horaLocal);
+    const dia = await carregarDetalheDia(userId, deleted.data, dataLocal, horaLocal);
     res.json({
       deletedId: String(deleted._id),
       dia,

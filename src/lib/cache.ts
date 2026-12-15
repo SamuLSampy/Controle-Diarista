@@ -1,6 +1,7 @@
 import type {
   AuthMeResponse,
   CalendarioMesResponse,
+  ConfiguracaoDTO,
   ExpedienteDetalheResponse,
   ModoPeriodo,
   ResumoCompletoResponse,
@@ -8,9 +9,28 @@ import type {
 
 const SESSION_TOKEN_KEY = 'diarias_session_token';
 const AUTH_CACHE_KEY = 'diarias_cache_auth_v1';
-const CACHE_PREFIX = 'diarias_swr_v1:';
+const LEGACY_CACHE_PREFIX = 'diarias_swr_v1:';
+const CACHE_PREFIX = 'diarias_swr_v2:';
 
 const memoryCache = new Map<string, unknown>();
+
+// Limpa chaves antigas v1 (que podiam conter turno calculado com dupla subtração)
+try {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    const stale: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith(LEGACY_CACHE_PREFIX)) {
+        stale.push(k);
+      }
+    }
+    for (const k of stale) {
+      window.localStorage.removeItem(k);
+    }
+  }
+} catch {
+  // ignore
+}
 
 function readStorage<T>(key: string): T | null {
   try {
@@ -108,6 +128,10 @@ export function getLatestCachedExpediente(
   scope: string
 ): ExpedienteDetalheResponse | null {
   return getScoped<ExpedienteDetalheResponse>(scope, 'exp:latest');
+}
+
+export function getLatestCachedConfig(scope: string): ConfiguracaoDTO | null {
+  return getLatestCachedExpediente(scope)?.config ?? null;
 }
 
 export function setCachedExpediente(

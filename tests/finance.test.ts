@@ -5,6 +5,8 @@ import { mapCaminhaoDoc } from '../server/services/financeiroService.js';
 import {
   analisarTurno,
   computeTruckRecordedAt,
+  getBrazilTimeHHmm,
+  getBrazilTodayStr,
   getCalendarMonthBounds,
   getClosingDatesInMonth,
   getOperationalShiftInfo,
@@ -13,6 +15,7 @@ import {
   getWeekStart,
   getWeeklyPayrollCycleBounds,
   isPayrollClosingDateByConfig,
+  isValidHHmm,
   shiftActivePayrollCycle,
 } from '../shared/dates.js';
 import {
@@ -686,4 +689,24 @@ test('buildExcelWorkbook gera 3 abas com totais exatos e respeita incluirCaminho
 
   const { wb: wbSemCam } = await buildExcelWorkbook(payload, { incluirCaminhoes: false });
   assert.deepEqual(wbSemCam.SheetNames, ['Resumo', 'Diário']);
+});
+
+test('getBrazilTimeHHmm nunca retorna 24:xx na meia-noite e turno noturno mantém dia anterior até o rollover', () => {
+  // 2026-12-15 00:15 em São Paulo (UTC-3 = 03:15 UTC)
+  const meiaNoite15 = new Date('2026-12-15T03:15:00.000Z');
+  const hhmm = getBrazilTimeHHmm(meiaNoite15);
+  assert.equal(hhmm, '00:15');
+  assert.equal(isValidHHmm(hhmm), true);
+  assert.equal(getBrazilTodayStr(meiaNoite15), '2026-12-15');
+
+  // Às 01:30 de 2026-12-15, turno 22:00 -> 06:00 ainda pertence ao expediente de 2026-12-14
+  const madrugada = getOperationalShiftInfo('2026-12-15', '01:30', '22:00', '06:00');
+  assert.equal(madrugada.operationalDate, '2026-12-14');
+  assert.equal(madrugada.inAfterMidnightPortion, true);
+  assert.equal(madrugada.shiftEndDate, '2026-12-15');
+
+  // Às 09:00 de 2026-12-15 (rollover), já pertence ao novo expediente 2026-12-15
+  const manha = getOperationalShiftInfo('2026-12-15', '09:00', '22:00', '06:00');
+  assert.equal(manha.operationalDate, '2026-12-15');
+  assert.equal(manha.inAfterMidnightPortion, false);
 });

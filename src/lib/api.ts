@@ -159,14 +159,11 @@ export const api = {
     );
   },
 
-  getExpediente(
-    data: string,
-    hojeOperacional?: string
-  ): Promise<ExpedienteDetalheResponse> {
-    const hoje = hojeOperacional ?? getLocalTodayStr();
+  getExpediente(data: string): Promise<ExpedienteDetalheResponse> {
+    const dataLocal = getLocalTodayStr();
     const horaLocal = getLocalTimeHHmm();
     return requestJson<ExpedienteDetalheResponse>(
-      `/api/expedientes/${data}?hoje=${hoje}&horaLocal=${horaLocal}`
+      `/api/expedientes/${data}?dataLocal=${dataLocal}&hoje=${dataLocal}&horaLocal=${horaLocal}`
     );
   },
 
@@ -176,29 +173,25 @@ export const api = {
       status: StatusExpediente;
       diariaBase?: number;
       observacoes?: string;
-    },
-    hojeOperacional?: string
+    }
   ): Promise<ExpedienteDetalheResponse> {
-    const hoje = hojeOperacional ?? getLocalTodayStr();
+    const dataLocal = getLocalTodayStr();
     const horaLocal = getLocalTimeHHmm();
     return requestJson<ExpedienteDetalheResponse>(
-      `/api/expedientes/${data}?hoje=${hoje}&horaLocal=${horaLocal}`,
+      `/api/expedientes/${data}?dataLocal=${dataLocal}&hoje=${dataLocal}&horaLocal=${horaLocal}`,
       {
         method: 'PUT',
-        body: JSON.stringify({ ...payload, hoje, horaLocal }),
+        body: JSON.stringify({ ...payload, dataLocal, hoje: dataLocal, horaLocal }),
         trackSave: true,
       }
     );
   },
 
-  deleteExpediente(
-    data: string,
-    hojeOperacional?: string
-  ): Promise<ExpedienteDetalheResponse> {
-    const hoje = hojeOperacional ?? getLocalTodayStr();
+  deleteExpediente(data: string): Promise<ExpedienteDetalheResponse> {
+    const dataLocal = getLocalTodayStr();
     const horaLocal = getLocalTimeHHmm();
     return requestJson<ExpedienteDetalheResponse>(
-      `/api/expedientes/${data}?hoje=${hoje}&horaLocal=${horaLocal}`,
+      `/api/expedientes/${data}?dataLocal=${dataLocal}&hoje=${dataLocal}&horaLocal=${horaLocal}`,
       {
         method: 'DELETE',
         trackSave: true,
@@ -215,13 +208,13 @@ export const api = {
     botaoLabel?: string;
     botaoCor?: CorBotao | '';
   }): Promise<{ caminhao: CaminhaoDTO; dia: ExpedienteDetalheResponse }> {
-    const hoje = getLocalTodayStr();
+    const dataLocal = getLocalTodayStr();
     const horaLocal = getLocalTimeHHmm();
     return requestJson<{ caminhao: CaminhaoDTO; dia: ExpedienteDetalheResponse }>(
-      `/api/caminhoes?hoje=${hoje}&horaLocal=${horaLocal}`,
+      `/api/caminhoes?dataLocal=${dataLocal}&hoje=${dataLocal}&horaLocal=${horaLocal}`,
       {
         method: 'POST',
-        body: JSON.stringify({ ...payload, hoje, horaLocal }),
+        body: JSON.stringify({ ...payload, dataLocal, hoje: dataLocal, horaLocal }),
         trackSave: true,
       }
     );
@@ -236,29 +229,27 @@ export const api = {
       identificacao?: string;
       botaoLabel?: string;
       botaoCor?: CorBotao | '';
-    },
-    hojeOperacional?: string
+    }
   ): Promise<{ caminhao: CaminhaoDTO; dia: ExpedienteDetalheResponse }> {
-    const hoje = hojeOperacional ?? getLocalTodayStr();
+    const dataLocal = getLocalTodayStr();
     const horaLocal = getLocalTimeHHmm();
     return requestJson<{ caminhao: CaminhaoDTO; dia: ExpedienteDetalheResponse }>(
-      `/api/caminhoes/${id}?hoje=${hoje}&horaLocal=${horaLocal}`,
+      `/api/caminhoes/${id}?dataLocal=${dataLocal}&hoje=${dataLocal}&horaLocal=${horaLocal}`,
       {
         method: 'PUT',
-        body: JSON.stringify({ ...payload, hoje, horaLocal }),
+        body: JSON.stringify({ ...payload, dataLocal, hoje: dataLocal, horaLocal }),
         trackSave: true,
       }
     );
   },
 
   deleteCaminhao(
-    id: string,
-    hojeOperacional?: string
+    id: string
   ): Promise<{ deletedId: string; dia: ExpedienteDetalheResponse }> {
-    const hoje = hojeOperacional ?? getLocalTodayStr();
+    const dataLocal = getLocalTodayStr();
     const horaLocal = getLocalTimeHHmm();
     return requestJson<{ deletedId: string; dia: ExpedienteDetalheResponse }>(
-      `/api/caminhoes/${id}?hoje=${hoje}&horaLocal=${horaLocal}`,
+      `/api/caminhoes/${id}?dataLocal=${dataLocal}&hoje=${dataLocal}&horaLocal=${horaLocal}`,
       {
         method: 'DELETE',
         trackSave: true,

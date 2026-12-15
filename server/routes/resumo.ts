@@ -76,7 +76,7 @@ resumoRouter.get('/bootstrap', async (req, res, next) => {
 
     const clientId = getGoogleClientId();
     const [expedienteAtual, hasLocalData] = await Promise.all([
-      carregarDetalheDia(userId, turno.operationalDate, turno.operationalDate, horaLocal),
+      carregarDetalheDia(userId, turno.operationalDate, dataLocal, horaLocal),
       req.authUser
         ? Promise.resolve(false)
         : Promise.all([
