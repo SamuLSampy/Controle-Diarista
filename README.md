@@ -2,7 +2,7 @@
 
 Aplicação web **mobile-first** (com suporte a **PWA**) para controle de diárias, presenteísmo semanal e comissões de caminhões — desenvolvida com auxílio de **IA**.
 
-App desenvolvido para me ajudar no controle de comissão no meu trabalho atual.
+App desenvolvido para ajudar minha equipe no controle de comissão no meu trabalho atual.
 
 ## Principais Recursos
 
