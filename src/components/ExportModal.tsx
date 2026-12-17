@@ -46,6 +46,9 @@ export function ExportModal({
   const [referencia, setReferencia] = useState<string>(
     initialReferencia || baseHoje
   );
+  const [mostrarValores, setMostrarValores] = useState<boolean>(true);
+  const [incluirDetalhamentoDiario, setIncluirDetalhamentoDiario] =
+    useState<boolean>(true);
   const [incluirCaminhoes, setIncluirCaminhoes] = useState<boolean>(true);
   const [exporting, setExporting] = useState<'excel' | 'pdf' | null>(null);
 
@@ -91,15 +94,23 @@ export function ExportModal({
     setReferencia(baseHoje);
   };
 
+  const nothingSelected =
+    !mostrarValores && !incluirDetalhamentoDiario && !incluirCaminhoes;
+
   const handleExport = async (formato: 'excel' | 'pdf') => {
-    if (exporting) return;
+    if (exporting || nothingSelected) return;
     setExporting(formato);
     try {
       const dados = await api.getExportacao({ modo, referencia });
+      const exportOpts = {
+        mostrarValores,
+        incluirDetalhamentoDiario,
+        incluirCaminhoes,
+      };
       const filename =
         formato === 'excel'
-          ? await exportarFolhaExcel(dados, { incluirCaminhoes })
-          : await exportarFolhaPdf(dados, { incluirCaminhoes });
+          ? await exportarFolhaExcel(dados, exportOpts)
+          : await exportarFolhaPdf(dados, exportOpts);
       onNotify('success', `Arquivo ${filename} exportado com sucesso.`);
       onClose();
     } catch (err) {
@@ -201,29 +212,71 @@ export function ExportModal({
           </button>
         </div>
 
-        {/* Opção de incluir caminhões */}
-        <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#1F1F1F] bg-black px-3.5 py-3">
-          <div>
-            <p className="text-xs font-semibold text-[#EDEDED]">
-              Incluir lista detalhada de caminhões
-            </p>
-            <p className="text-[11px] text-[#777777]">
-              Horário, caixas, categoria e placa/observação
-            </p>
-          </div>
-          <input
-            type="checkbox"
-            checked={incluirCaminhoes}
-            onChange={(e) => setIncluirCaminhoes(e.target.checked)}
-            className="h-4 w-4 accent-white"
-          />
-        </label>
+        {/* Opções de conteúdo */}
+        <div className="divide-y divide-[#1A1A1A] overflow-hidden rounded-xl border border-[#1F1F1F] bg-black">
+          <label className="flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5">
+            <div>
+              <p className="text-xs font-semibold text-[#EDEDED]">
+                Mostrar valores
+              </p>
+              <p className="text-[11px] text-[#777777]">
+                Cards no topo, diárias, comissões e total
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={mostrarValores}
+              onChange={(e) => setMostrarValores(e.target.checked)}
+              className="h-4 w-4 shrink-0 accent-white"
+            />
+          </label>
+
+          <label className="flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5">
+            <div>
+              <p className="text-xs font-semibold text-[#EDEDED]">
+                Detalhamento diário
+              </p>
+              <p className="text-[11px] text-[#777777]">
+                Tabela dia a dia da folha (desmarque para extrair só caminhões)
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={incluirDetalhamentoDiario}
+              onChange={(e) => setIncluirDetalhamentoDiario(e.target.checked)}
+              className="h-4 w-4 shrink-0 accent-white"
+            />
+          </label>
+
+          <label className="flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5">
+            <div>
+              <p className="text-xs font-semibold text-[#EDEDED]">
+                Lançamentos de caminhões
+              </p>
+              <p className="text-[11px] text-[#777777]">
+                Data, horário, caixas, categoria e Doca / ID
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={incluirCaminhoes}
+              onChange={(e) => setIncluirCaminhoes(e.target.checked)}
+              className="h-4 w-4 shrink-0 accent-white"
+            />
+          </label>
+        </div>
+
+        {nothingSelected && (
+          <p className="text-center text-[11px] font-medium text-amber-400">
+            Selecione ao menos uma opção acima para exportar.
+          </p>
+        )}
 
         {/* Botões de ação */}
         <div className="grid grid-cols-2 gap-2.5 pt-1">
           <button
             type="button"
-            disabled={exporting !== null}
+            disabled={exporting !== null || nothingSelected}
             onClick={() => handleExport('excel')}
             className="flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-3 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50 active:scale-[0.98]"
           >
@@ -237,7 +290,7 @@ export function ExportModal({
 
           <button
             type="button"
-            disabled={exporting !== null}
+            disabled={exporting !== null || nothingSelected}
             onClick={() => handleExport('pdf')}
             className="flex items-center justify-center gap-2 rounded-xl bg-white px-3 py-3 text-xs font-bold text-black transition hover:bg-[#EDEDED] disabled:opacity-50 active:scale-[0.98]"
           >

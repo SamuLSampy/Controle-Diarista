@@ -29,6 +29,7 @@ import {
 import {
   buildExcelWorkbook,
   buildExportFilename,
+  buildPdfDocument,
 } from '../src/lib/exportacao.js';
 import type {
   BotaoComissaoDTO,
@@ -685,10 +686,37 @@ test('buildExcelWorkbook gera 3 abas com totais exatos e respeita incluirCaminho
   const camRows = XLSX.utils.sheet_to_json<(string | number)[]>(parsed.Sheets['Caminhões'], { header: 1 });
   // 1 cabeçalho + 2 caminhões + 1 TOTAL = 4
   assert.equal(camRows.length, 4);
-  assert.equal(camRows[3][3], 15);
+  assert.deepEqual(camRows[0], ['Data', 'Horário', 'Caixas', 'Categoria', 'Doca / ID', 'Comissão (R$)']);
+  assert.equal(camRows[3][5], 15);
 
   const { wb: wbSemCam } = await buildExcelWorkbook(payload, { incluirCaminhoes: false });
   assert.deepEqual(wbSemCam.SheetNames, ['Resumo', 'Diário']);
+
+  // Modo sem valores: omite aba Resumo e colunas monetárias em Diário e Caminhões
+  const { wb: wbSemValores } = await buildExcelWorkbook(payload, {
+    mostrarValores: false,
+    incluirDetalhamentoDiario: true,
+    incluirCaminhoes: true,
+  });
+  assert.deepEqual(wbSemValores.SheetNames, ['Diário', 'Caminhões']);
+  const diarioSemVal = XLSX.utils.sheet_to_json<(string | number)[]>(
+    wbSemValores.Sheets['Diário'],
+    { header: 1 }
+  );
+  assert.deepEqual(diarioSemVal[0], ['Data', 'Dia', 'Status']);
+  const camSemVal = XLSX.utils.sheet_to_json<(string | number)[]>(
+    wbSemValores.Sheets['Caminhões'],
+    { header: 1 }
+  );
+  assert.deepEqual(camSemVal[0], ['Data', 'Horário', 'Caixas', 'Categoria', 'Doca / ID']);
+
+  // Modo apenas caminhões sem valores nem detalhamento diário
+  const { wb: wbSoCaminhoes } = await buildExcelWorkbook(payload, {
+    mostrarValores: false,
+    incluirDetalhamentoDiario: false,
+    incluirCaminhoes: true,
+  });
+  assert.deepEqual(wbSoCaminhoes.SheetNames, ['Caminhões']);
 });
 
 test('getBrazilTimeHHmm nunca retorna 24:xx na meia-noite e turno noturno mantém dia anterior até o rollover', () => {
@@ -709,4 +737,76 @@ test('getBrazilTimeHHmm nunca retorna 24:xx na meia-noite e turno noturno manté
   const manha = getOperationalShiftInfo('2026-12-15', '09:00', '22:00', '06:00');
   assert.equal(manha.operationalDate, '2026-12-15');
   assert.equal(manha.inAfterMidnightPortion, false);
+});
+
+test('buildPdfDocument respeita layout Fechamento de Folha e toggles de seções/valores', async () => {
+  const cfg = { ...DEFAULT_CONFIG };
+  const inicio = '2026-12-10';
+  const fim = '2026-12-16';
+  const exps: ExpedienteDTO[] = [makeExpediente('2026-12-10', 'trabalhado')];
+  const cams: CaminhaoDTO[] = [
+    {
+      ...makeCaminhao('2026-12-10', 10),
+      horario: '22:55',
+      quantidadeCaixas: 850,
+      identificacao: '12',
+      botaoLabel: 'Carga Grande',
+    },
+  ];
+  const periodo = calcularResumoPeriodo(
+    {
+      modo: 'folha',
+      inicio,
+      fim,
+      dataFechamento: '2026-12-17',
+      label: 'Folha Semanal • 10/12 a 16/12',
+    },
+    exps,
+    cams,
+    cfg,
+    '2026-12-17'
+  );
+  const dias = montarDiasExportacao(inicio, fim, exps, cams, cfg, '2026-12-17');
+  const payload = {
+    geradoEm: '2026-12-17T18:33:00.000Z',
+    hojeData: '2026-12-17',
+    usuario: { nome: 'Samuel Sampaio', email: 'samuel@exemplo.com' },
+    config: cfg,
+    periodo,
+    dias,
+    caminhoes: cams,
+  };
+
+  // 1. Completo
+  const fullPdf = await buildPdfDocument(payload, {
+    mostrarValores: true,
+    incluirDetalhamentoDiario: true,
+    incluirCaminhoes: true,
+  });
+  assert.equal(fullPdf.filename, 'folha_2026-12-10_a_2026-12-16.pdf');
+  const fullRaw = fullPdf.doc.output();
+  assert.ok(fullRaw.includes('Fechamento de Folha'));
+  assert.ok(fullRaw.includes('Doca / ID'));
+  assert.ok(!fullRaw.includes('TOTAL A RECEBER'));
+  assert.ok(!fullRaw.includes('samuel@exemplo.com'));
+
+  // 2. Sem valores
+  const noValPdf = await buildPdfDocument(payload, {
+    mostrarValores: false,
+    incluirDetalhamentoDiario: true,
+    incluirCaminhoes: true,
+  });
+  const noValRaw = noValPdf.doc.output();
+  assert.ok(noValRaw.includes('Detalhamento Di'));
+  assert.ok(!noValRaw.includes('DI\\301RIAS FIXAS') && !noValRaw.includes('R$ 120,00'));
+
+  // 3. Apenas caminhões (sem Detalhamento Diário e sem valores)
+  const trucksOnlyPdf = await buildPdfDocument(payload, {
+    mostrarValores: false,
+    incluirDetalhamentoDiario: false,
+    incluirCaminhoes: true,
+  });
+  const trucksOnlyRaw = trucksOnlyPdf.doc.output();
+  assert.ok(trucksOnlyRaw.includes('amentos de Caminh'));
+  assert.ok(!trucksOnlyRaw.includes('Detalhamento Di'));
 });

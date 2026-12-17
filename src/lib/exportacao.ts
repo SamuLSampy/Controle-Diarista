@@ -7,6 +7,8 @@ import type {
 import { formatBRL } from './format';
 
 export interface ExportacaoOptions {
+  mostrarValores?: boolean;
+  incluirDetalhamentoDiario?: boolean;
   incluirCaminhoes?: boolean;
 }
 
@@ -73,7 +75,10 @@ export async function buildExcelWorkbook(
   dados: ExportacaoFolhaResponse,
   options: ExportacaoOptions = {}
 ) {
+  const mostrarValores = options.mostrarValores ?? true;
+  const incluirDetalhamentoDiario = options.incluirDetalhamentoDiario ?? true;
   const incluirCaminhoes = options.incluirCaminhoes ?? true;
+
   const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
 
@@ -91,172 +96,206 @@ export async function buildExcelWorkbook(
       ? `${formatBRL(periodo.totalPresenteismoConfirmado)} conf. + ${formatBRL(periodo.totalPresenteismoEmAndamento)} em aberto`
       : 'Confirmado';
 
-  // Aba 1: Resumo da Folha
-  const resumoRows: (string | number)[][] = [
-    ['Campo', 'Valor'],
-    ['Colaborador', usuario?.nome || 'Conta Local'],
-    ['E-mail', usuario?.email || '-'],
-    [
-      'Turno',
-      `${config.nomeTurno || 'Expediente Padrão'} (${config.horarioInicioExpediente} as ${config.horarioFimExpediente})`,
-    ],
-    [
-      'Período',
-      `${sanitizeLabel(periodo.label)} (${formatDateBRFull(periodo.inicio)} a ${formatDateBRFull(periodo.fim)})`,
-    ],
-    [
-      'Tipo de Folha',
-      periodo.modo === 'calendario'
-        ? 'Mês Civil'
-        : config.tipoFechamentoFolha === 'semanal'
-          ? 'Folha Semanal'
-          : 'Ciclo Mensal',
-    ],
-    [
-      'Data de Fechamento',
-      periodo.dataFechamento ? formatDateBRFull(periodo.dataFechamento) : '-',
-    ],
-    ['Dias Trabalhados', periodo.diasTrabalhados],
-    ['Faltas', periodo.diasFalta],
-    ['Folgas / Dias Desativados', periodo.diasDesativados],
-    ['Diárias Fixas (R$)', periodo.totalDiarias],
-    ['Presenteísmo (R$)', periodo.totalPresenteismo],
-    ['Situação Presenteísmo', presenteismoDetalhe],
-    ['Total de Caminhões', periodo.totalCaminhoes],
-    ['Comissões (R$)', periodo.totalComissoes],
-    ['Detalhamento Comissões', comissoesDetalhe],
-    ['TOTAL GERAL A RECEBER (R$)', periodo.totalGeral],
-    ['Gerado em', formatDateTimeBR(dados.geradoEm)],
-  ];
+  // Aba 1: Resumo (incluída quando Mostrar valores está ativo ou nenhuma outra tabela selecionada)
+  if (mostrarValores || (!incluirDetalhamentoDiario && !incluirCaminhoes)) {
+    const resumoRows: (string | number)[][] = [
+      ['Campo', 'Valor'],
+      ['Colaborador', usuario?.nome || 'Conta Local'],
+      [
+        'Período',
+        `${sanitizeLabel(periodo.label)} (${formatDateBRFull(periodo.inicio)} a ${formatDateBRFull(periodo.fim)})`,
+      ],
+      [
+        'Tipo de Folha',
+        periodo.modo === 'calendario'
+          ? 'Mês Civil'
+          : config.tipoFechamentoFolha === 'semanal'
+            ? 'Folha Semanal'
+            : 'Ciclo Mensal',
+      ],
+      [
+        'Data de Fechamento',
+        periodo.dataFechamento ? formatDateBRFull(periodo.dataFechamento) : '-',
+      ],
+      ['Dias Trabalhados', periodo.diasTrabalhados],
+      ['Faltas', periodo.diasFalta],
+      ['Folgas / Dias Desativados', periodo.diasDesativados],
+      ['Total de Caminhões', periodo.totalCaminhoes],
+    ];
 
-  const wsResumo = XLSX.utils.aoa_to_sheet(resumoRows);
-  wsResumo['!cols'] = [{ wch: 30 }, { wch: 46 }];
-  for (const rowIdx of [10, 11, 14, 16]) {
-    const ref = XLSX.utils.encode_cell({ r: rowIdx, c: 1 });
-    const cell = wsResumo[ref] as { t?: string; z?: string } | undefined;
-    if (cell && cell.t === 'n') {
-      cell.z = BRL_NUM_FMT;
+    const currencyRows: number[] = [];
+    if (mostrarValores) {
+      currencyRows.push(resumoRows.length);
+      resumoRows.push(['Diárias Fixas (R$)', periodo.totalDiarias]);
+      currencyRows.push(resumoRows.length);
+      resumoRows.push(['Presenteísmo (R$)', periodo.totalPresenteismo]);
+      resumoRows.push(['Situação Presenteísmo', presenteismoDetalhe]);
+      currencyRows.push(resumoRows.length);
+      resumoRows.push(['Comissões (R$)', periodo.totalComissoes]);
+      resumoRows.push(['Detalhamento Comissões', comissoesDetalhe]);
+      currencyRows.push(resumoRows.length);
+      resumoRows.push(['TOTAL (R$)', periodo.totalGeral]);
     }
+    resumoRows.push(['Gerado em', formatDateTimeBR(dados.geradoEm)]);
+
+    const wsResumo = XLSX.utils.aoa_to_sheet(resumoRows);
+    wsResumo['!cols'] = [{ wch: 30 }, { wch: 46 }];
+    for (const rowIdx of currencyRows) {
+      const ref = XLSX.utils.encode_cell({ r: rowIdx, c: 1 });
+      const cell = wsResumo[ref] as { t?: string; z?: string } | undefined;
+      if (cell && cell.t === 'n') {
+        cell.z = BRL_NUM_FMT;
+      }
+    }
+    XLSX.utils.book_append_sheet(wb, wsResumo, 'Resumo');
   }
-  XLSX.utils.book_append_sheet(wb, wsResumo, 'Resumo');
 
-  // Aba 2: Diário
-  const diarioRows: (string | number)[][] = [
-    [
-      'Data',
-      'Dia',
-      'Status',
-      'Diária (R$)',
-      'Presenteísmo (R$)',
-      'Caminhões',
-      'Comissões (R$)',
-      'Total Dia (R$)',
-      'Observações',
-    ],
-    ...dias.map((d) => [
-      formatDateBRFull(d.data),
-      d.diaSemanaLabel,
-      `${formatDayStatusLabel(d)}${d.ehFechamentoFolha ? ' (Fechamento)' : ''}`,
-      d.diariaBase,
-      d.presenteismoDia,
-      d.quantidadeCaminhoes,
-      d.totalComissoes,
-      d.totalDia,
-      d.observacoes || '-',
-    ]),
-    [
-      'TOTAL',
-      '',
-      `${periodo.diasTrabalhados} trab. | ${periodo.diasFalta} falta(s) | ${periodo.diasDesativados} folga(s)`,
-      periodo.totalDiarias,
-      periodo.totalPresenteismo,
-      periodo.totalCaminhoes,
-      periodo.totalComissoes,
-      periodo.totalGeral,
-      '',
-    ],
-  ];
+  // Aba 2: Diário (opcional)
+  if (incluirDetalhamentoDiario) {
+    const diarioRows: (string | number)[][] = mostrarValores
+      ? [
+          [
+            'Data',
+            'Dia',
+            'Status',
+            'Diária (R$)',
+            'Presenteísmo (R$)',
+            'Caminhões',
+            'Comissões (R$)',
+            'Total Dia (R$)',
+            'Observações',
+          ],
+          ...dias.map((d) => [
+            formatDateBRFull(d.data),
+            d.diaSemanaLabel,
+            `${formatDayStatusLabel(d)}${d.ehFechamentoFolha ? ' (Fechamento)' : ''}`,
+            d.diariaBase,
+            d.presenteismoDia,
+            d.quantidadeCaminhoes,
+            d.totalComissoes,
+            d.totalDia,
+            d.observacoes || '-',
+          ]),
+          [
+            'TOTAL',
+            '',
+            `${periodo.diasTrabalhados} trab. | ${periodo.diasFalta} falta(s) | ${periodo.diasDesativados} folga(s)`,
+            periodo.totalDiarias,
+            periodo.totalPresenteismo,
+            periodo.totalCaminhoes,
+            periodo.totalComissoes,
+            periodo.totalGeral,
+            '',
+          ],
+        ]
+      : [
+          ['Data', 'Dia', 'Status'],
+          ...dias.map((d) => [
+            formatDateBRFull(d.data),
+            d.diaSemanaLabel,
+            `${formatDayStatusLabel(d)}${d.ehFechamentoFolha ? ' (Fechamento)' : ''}`,
+          ]),
+          [
+            'TOTAL',
+            '',
+            `${periodo.diasTrabalhados} trab. | ${periodo.diasFalta} falta(s) | ${periodo.diasDesativados} folga(s)`,
+          ],
+        ];
 
-  const wsDiario = XLSX.utils.aoa_to_sheet(diarioRows);
-  wsDiario['!cols'] = [
-    { wch: 13 },
-    { wch: 8 },
-    { wch: 24 },
-    { wch: 15 },
-    { wch: 18 },
-    { wch: 12 },
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 28 },
-  ];
-  formatCurrencyColumns(
-    wsDiario,
-    [3, 4, 6, 7],
-    1,
-    diarioRows.length - 1,
-    XLSX.utils.encode_cell
-  );
-  XLSX.utils.book_append_sheet(wb, wsDiario, 'Diário');
+    const wsDiario = XLSX.utils.aoa_to_sheet(diarioRows);
+    wsDiario['!cols'] = mostrarValores
+      ? [
+          { wch: 13 },
+          { wch: 8 },
+          { wch: 24 },
+          { wch: 15 },
+          { wch: 18 },
+          { wch: 12 },
+          { wch: 16 },
+          { wch: 16 },
+          { wch: 28 },
+        ]
+      : [{ wch: 14 }, { wch: 9 }, { wch: 30 }];
+
+    if (mostrarValores) {
+      formatCurrencyColumns(
+        wsDiario,
+        [3, 4, 6, 7],
+        1,
+        diarioRows.length - 1,
+        XLSX.utils.encode_cell
+      );
+    }
+    XLSX.utils.book_append_sheet(wb, wsDiario, 'Diário');
+  }
 
   // Aba 3: Caminhões (opcional)
   if (incluirCaminhoes) {
-    const caminhoesRows: (string | number)[][] = [
-      [
-        'Data Expediente',
-        'Horário',
-        'Caixas',
-        'Comissão (R$)',
-        'Categoria',
-        'Placa / Identificação',
-      ],
-    ];
+    const caminhoesRows: (string | number)[][] = mostrarValores
+      ? [['Data', 'Horário', 'Caixas', 'Categoria', 'Doca / ID', 'Comissão (R$)']]
+      : [['Data', 'Horário', 'Caixas', 'Categoria', 'Doca / ID']];
 
     if (caminhoes.length === 0) {
-      caminhoesRows.push([
-        'Nenhum caminhão lançado neste período',
-        '',
-        '',
-        0,
-        '',
-        '',
-      ]);
+      caminhoesRows.push(
+        mostrarValores
+          ? ['Nenhum caminhão lançado neste período', '', '', '', '', 0]
+          : ['Nenhum caminhão lançado neste período', '', '', '', '']
+      );
     } else {
       for (const c of caminhoes) {
-        caminhoesRows.push([
+        const baseRow: (string | number)[] = [
           formatDateBRFull(c.data),
           c.horario || '-',
           c.quantidadeCaixas ?? '-',
-          Number(c.valorComissao) || 0,
           c.botaoLabel || 'Comissão',
           c.identificacao || '-',
-        ]);
+        ];
+        if (mostrarValores) {
+          baseRow.push(Number(c.valorComissao) || 0);
+        }
+        caminhoesRows.push(baseRow);
       }
-      caminhoesRows.push([
+
+      const totalRow: (string | number)[] = [
         'TOTAL',
         '',
         `${caminhoes.length} caminhões`,
-        periodo.totalComissoes,
         '',
         '',
-      ]);
+      ];
+      if (mostrarValores) {
+        totalRow.push(periodo.totalComissoes);
+      }
+      caminhoesRows.push(totalRow);
     }
 
     const wsCaminhoes = XLSX.utils.aoa_to_sheet(caminhoesRows);
-    wsCaminhoes['!cols'] = [
-      { wch: 16 },
-      { wch: 10 },
-      { wch: 14 },
-      { wch: 16 },
-      { wch: 20 },
-      { wch: 28 },
-    ];
-    formatCurrencyColumns(
-      wsCaminhoes,
-      [3],
-      1,
-      caminhoesRows.length - 1,
-      XLSX.utils.encode_cell
-    );
+    wsCaminhoes['!cols'] = mostrarValores
+      ? [
+          { wch: 14 },
+          { wch: 10 },
+          { wch: 14 },
+          { wch: 20 },
+          { wch: 16 },
+          { wch: 16 },
+        ]
+      : [
+          { wch: 14 },
+          { wch: 10 },
+          { wch: 14 },
+          { wch: 20 },
+          { wch: 16 },
+        ];
+
+    if (mostrarValores) {
+      formatCurrencyColumns(
+        wsCaminhoes,
+        [5],
+        1,
+        caminhoesRows.length - 1,
+        XLSX.utils.encode_cell
+      );
+    }
     XLSX.utils.book_append_sheet(wb, wsCaminhoes, 'Caminhões');
   }
 
@@ -286,11 +325,14 @@ export async function exportarFolhaExcel(
   return filename;
 }
 
-export async function exportarFolhaPdf(
+export async function buildPdfDocument(
   dados: ExportacaoFolhaResponse,
   options: ExportacaoOptions = {}
-): Promise<string> {
+) {
+  const mostrarValores = options.mostrarValores ?? true;
+  const incluirDetalhamentoDiario = options.incluirDetalhamentoDiario ?? true;
   const incluirCaminhoes = options.incluirCaminhoes ?? true;
+
   const [{ jsPDF }, autoTableMod] = await Promise.all([
     import('jspdf'),
     import('jspdf-autotable'),
@@ -303,7 +345,7 @@ export async function exportarFolhaPdf(
     throw new Error('Falha ao inicializar gerador de tabela PDF.');
   }
 
-  const { periodo, config, usuario, dias, caminhoes } = dados;
+  const { periodo, usuario, dias, caminhoes } = dados;
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -314,191 +356,246 @@ export async function exportarFolhaPdf(
   const marginX = 14;
   const contentWidth = pageWidth - marginX * 2;
 
-  // Cabeçalho limpo em fundo branco
+  // Cabeçalho limpo em fundo branco (apenas Fechamento de Folha, Colaborador e Período)
   doc.setTextColor(17, 17, 17);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
-  doc.text('Diárias Log - Extrato de Folha', marginX, 17);
+  doc.text('Fechamento de Folha', marginX, 17);
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.setTextColor(85, 85, 85);
-
-  const colaborador = usuario?.nome
-    ? `${usuario.nome}${usuario.email ? ` (${usuario.email})` : ''}`
-    : 'Conta Local';
-  const turnoTexto = `${config.nomeTurno || 'Expediente Padrão'} (${config.horarioInicioExpediente} as ${config.horarioFimExpediente})`;
+  const colaboradorNome = usuario?.nome || 'Conta Local';
   const periodoTexto = `${sanitizeLabel(periodo.label)} (${formatDateBRFull(periodo.inicio)} a ${formatDateBRFull(periodo.fim)})`;
   const fechamentoTexto = periodo.dataFechamento
     ? formatDateBRFull(periodo.dataFechamento)
     : '-';
 
-  doc.text(`Colaborador: ${colaborador}`, marginX, 24);
-  doc.text(`Turno: ${turnoTexto}`, marginX, 29);
-  doc.text(
-    `Período: ${periodoTexto}  |  Fechamento: ${fechamentoTexto}`,
-    marginX,
-    34
-  );
-
-  doc.setDrawColor(220, 220, 220);
-  doc.line(marginX, 38, pageWidth - marginX, 38);
-
-  // 4 caixas de resumo financeiro
-  const cardGap = 3;
-  const cardWidth = (contentWidth - cardGap * 3) / 4;
-  const cardY = 42;
-  const cardHeight = 20;
-
-  const cards = [
-    {
-      title: 'DIÁRIAS FIXAS',
-      value: formatBRL(periodo.totalDiarias),
-      sub: `${periodo.diasTrabalhados} dia(s) trab.`,
-      dark: false,
-    },
-    {
-      title: 'PRESENTEÍSMO',
-      value: formatBRL(periodo.totalPresenteismo),
-      sub:
-        periodo.totalPresenteismoEmAndamento > 0
-          ? `${formatBRL(periodo.totalPresenteismoConfirmado)} conf.`
-          : 'Confirmado',
-      dark: false,
-    },
-    {
-      title: 'COMISSÕES',
-      value: formatBRL(periodo.totalComissoes),
-      sub: `${periodo.totalCaminhoes} caminhões`,
-      dark: false,
-    },
-    {
-      title: 'TOTAL A RECEBER',
-      value: formatBRL(periodo.totalGeral),
-      sub: 'Valor líquido do período',
-      dark: true,
-    },
-  ];
-
-  cards.forEach((card, idx) => {
-    const x = marginX + idx * (cardWidth + cardGap);
-    if (card.dark) {
-      doc.setFillColor(17, 17, 17);
-      doc.setDrawColor(17, 17, 17);
-    } else {
-      doc.setFillColor(248, 249, 250);
-      doc.setDrawColor(224, 226, 230);
-    }
-    doc.roundedRect(x, cardY, cardWidth, cardHeight, 2, 2, 'FD');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    doc.setTextColor(card.dark ? 185 : 105, card.dark ? 185 : 105, card.dark ? 185 : 105);
-    doc.text(card.title, x + 3, cardY + 5.5);
-
-    doc.setFontSize(11);
-    doc.setTextColor(card.dark ? 255 : 17, card.dark ? 255 : 17, card.dark ? 255 : 17);
-    doc.text(card.value, x + 3, cardY + 12.5);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(card.dark ? 210 : 110, card.dark ? 210 : 110, card.dark ? 210 : 110);
-    doc.text(card.sub, x + 3, cardY + 17.5);
-  });
-
-  // Linha com resumo de comissões por valor e ocorrências
-  const comissoesResumo =
-    periodo.detalhePorValor.length > 0
-      ? periodo.detalhePorValor
-          .map((d) => `${d.quantidade}x ${formatBRL(d.valor)}`)
-          .join(' | ')
-      : 'Nenhum caminhão';
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(70, 70, 70);
-  doc.text(
-    `Resumo: ${periodo.diasTrabalhados} trab. | ${periodo.diasFalta} falta(s) | ${periodo.diasDesativados} folga(s)   -   Comissões: ${comissoesResumo}`,
-    marginX,
-    68
-  );
-
-  // Tabela 1: Detalhamento Diário
+  doc.setFontSize(9.5);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.setTextColor(17, 17, 17);
-  doc.text('Detalhamento Diário', marginX, 76);
+  doc.setTextColor(34, 34, 34);
+  doc.text('Colaborador:', marginX, 24);
+  const colabLabelW = doc.getTextWidth('Colaborador:');
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(85, 85, 85);
+  doc.text(` ${colaboradorNome}`, marginX + colabLabelW, 24);
 
-  autoTable(doc, {
-    startY: 79,
-    margin: { left: marginX, right: marginX, bottom: 18 },
-    head: [
-      ['Data', 'Dia', 'Status', 'Diária', 'Present.', 'Cam.', 'Comissões', 'Total Dia'],
-    ],
-    body: dias.map((d) => [
-      formatDateBRFull(d.data),
-      d.diaSemanaLabel,
-      `${formatDayStatusLabel(d)}${d.ehFechamentoFolha ? ' *' : ''}`,
-      formatBRL(d.diariaBase),
-      formatBRL(d.presenteismoDia),
-      String(d.quantidadeCaminhoes),
-      formatBRL(d.totalComissoes),
-      formatBRL(d.totalDia),
-    ]),
-    foot: [
-      [
-        'TOTAL',
-        '',
-        `${periodo.diasTrabalhados} trab. / ${periodo.diasFalta} fal.`,
-        formatBRL(periodo.totalDiarias),
-        formatBRL(periodo.totalPresenteismo),
-        String(periodo.totalCaminhoes),
-        formatBRL(periodo.totalComissoes),
-        formatBRL(periodo.totalGeral),
-      ],
-    ],
-    styles: {
-      font: 'helvetica',
-      fontSize: 8.2,
-      cellPadding: 2.2,
-      textColor: [25, 25, 25],
-      lineColor: [228, 228, 231],
-      lineWidth: 0.1,
-    },
-    headStyles: {
-      fillColor: [24, 24, 27],
-      textColor: [255, 255, 255],
-      fontStyle: 'bold',
-    },
-    footStyles: {
-      fillColor: [244, 244, 245],
-      textColor: [17, 17, 17],
-      fontStyle: 'bold',
-    },
-    alternateRowStyles: {
-      fillColor: [250, 250, 250],
-    },
-    columnStyles: {
-      0: { cellWidth: 22 },
-      1: { cellWidth: 11 },
-      2: { cellWidth: 'auto' },
-      3: { halign: 'right', cellWidth: 22 },
-      4: { halign: 'right', cellWidth: 20 },
-      5: { halign: 'center', cellWidth: 11 },
-      6: { halign: 'right', cellWidth: 23 },
-      7: { halign: 'right', cellWidth: 24, fontStyle: 'bold' },
-    },
-  });
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(34, 34, 34);
+  doc.text('Período:', marginX, 29.5);
+  const periodoLabelW = doc.getTextWidth('Período:');
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(85, 85, 85);
+  doc.text(
+    ` ${periodoTexto} | Fechamento: ${fechamentoTexto}`,
+    marginX + periodoLabelW,
+    29.5
+  );
 
-  // Tabela 2: Caminhões (quando habilitado e houver registros)
-  const lastTableY =
-    (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable
-      ?.finalY ?? 140;
+  let cursorY = 39;
 
+  // Bloco de valores no topo (oculto quando Mostrar valores está desativado)
+  if (mostrarValores) {
+    const cardGap = 3;
+    const cardWidth = (contentWidth - cardGap * 3) / 4;
+    const cardY = 36;
+    const cardHeight = 20;
+
+    const cards = [
+      {
+        title: 'DIÁRIAS FIXAS',
+        value: formatBRL(periodo.totalDiarias),
+        sub: `${periodo.diasTrabalhados} dia(s) trab.`,
+        dark: false,
+      },
+      {
+        title: 'PRESENTEÍSMO',
+        value: formatBRL(periodo.totalPresenteismo),
+        sub:
+          periodo.totalPresenteismoEmAndamento > 0
+            ? `${formatBRL(periodo.totalPresenteismoConfirmado)} conf.`
+            : 'Confirmado',
+        dark: false,
+      },
+      {
+        title: 'COMISSÕES',
+        value: formatBRL(periodo.totalComissoes),
+        sub: `${periodo.totalCaminhoes} caminhões`,
+        dark: false,
+      },
+      {
+        title: 'TOTAL',
+        value: formatBRL(periodo.totalGeral),
+        sub: 'Valor líquido do período',
+        dark: true,
+      },
+    ];
+
+    cards.forEach((card, idx) => {
+      const x = marginX + idx * (cardWidth + cardGap);
+      if (card.dark) {
+        doc.setFillColor(17, 17, 17);
+        doc.setDrawColor(17, 17, 17);
+      } else {
+        doc.setFillColor(248, 249, 250);
+        doc.setDrawColor(224, 226, 230);
+      }
+      doc.roundedRect(x, cardY, cardWidth, cardHeight, 2, 2, 'FD');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7);
+      doc.setTextColor(
+        card.dark ? 185 : 105,
+        card.dark ? 185 : 105,
+        card.dark ? 185 : 105
+      );
+      doc.text(card.title, x + 3, cardY + 5.5);
+
+      doc.setFontSize(11);
+      doc.setTextColor(
+        card.dark ? 255 : 17,
+        card.dark ? 255 : 17,
+        card.dark ? 255 : 17
+      );
+      doc.text(card.value, x + 3, cardY + 12.5);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(
+        card.dark ? 210 : 110,
+        card.dark ? 210 : 110,
+        card.dark ? 210 : 110
+      );
+      doc.text(card.sub, x + 3, cardY + 17.5);
+    });
+
+    const comissoesResumo =
+      periodo.detalhePorValor.length > 0
+        ? periodo.detalhePorValor
+            .map((d) => `${d.quantidade}x ${formatBRL(d.valor)}`)
+            .join(' | ')
+        : 'Nenhum caminhão';
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(70, 70, 70);
+    doc.text(
+      `Resumo: ${periodo.diasTrabalhados} trab. | ${periodo.diasFalta} falta(s) | ${periodo.diasDesativados} folga(s) - Comissões: ${comissoesResumo}`,
+      marginX,
+      62
+    );
+
+    cursorY = 71;
+  }
+
+  // Tabela 1: Detalhamento Diário (opcional)
+  if (incluirDetalhamentoDiario) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(17, 17, 17);
+    doc.text('Detalhamento Diário', marginX, cursorY);
+
+    autoTable(doc, {
+      startY: cursorY + 3,
+      margin: { left: marginX, right: marginX, bottom: 18 },
+      head: mostrarValores
+        ? [
+            [
+              'Data',
+              'Dia',
+              'Status',
+              'Diária',
+              'Present.',
+              'Cam.',
+              'Comissões',
+              'Total Dia',
+            ],
+          ]
+        : [['Data', 'Dia', 'Status']],
+      body: dias.map((d) =>
+        mostrarValores
+          ? [
+              formatDateBRFull(d.data),
+              d.diaSemanaLabel,
+              `${formatDayStatusLabel(d)}${d.ehFechamentoFolha ? ' *' : ''}`,
+              formatBRL(d.diariaBase),
+              formatBRL(d.presenteismoDia),
+              String(d.quantidadeCaminhoes),
+              formatBRL(d.totalComissoes),
+              formatBRL(d.totalDia),
+            ]
+          : [
+              formatDateBRFull(d.data),
+              d.diaSemanaLabel,
+              `${formatDayStatusLabel(d)}${d.ehFechamentoFolha ? ' *' : ''}`,
+            ]
+      ),
+      foot: mostrarValores
+        ? [
+            [
+              'TOTAL',
+              '',
+              `${periodo.diasTrabalhados} trab. / ${periodo.diasFalta} fal.`,
+              formatBRL(periodo.totalDiarias),
+              formatBRL(periodo.totalPresenteismo),
+              String(periodo.totalCaminhoes),
+              formatBRL(periodo.totalComissoes),
+              formatBRL(periodo.totalGeral),
+            ],
+          ]
+        : [
+            [
+              'TOTAL',
+              '',
+              `${periodo.diasTrabalhados} trab. / ${periodo.diasFalta} fal.`,
+            ],
+          ],
+      styles: {
+        font: 'helvetica',
+        fontSize: 8.2,
+        cellPadding: 2.2,
+        textColor: [25, 25, 25],
+        lineColor: [228, 228, 231],
+        lineWidth: 0.1,
+      },
+      headStyles: {
+        fillColor: [24, 24, 27],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+      },
+      footStyles: {
+        fillColor: [244, 244, 245],
+        textColor: [17, 17, 17],
+        fontStyle: 'bold',
+      },
+      alternateRowStyles: {
+        fillColor: [250, 250, 250],
+      },
+      columnStyles: mostrarValores
+        ? {
+            0: { cellWidth: 22 },
+            1: { cellWidth: 11 },
+            2: { cellWidth: 'auto' },
+            3: { halign: 'right', cellWidth: 22 },
+            4: { halign: 'right', cellWidth: 20 },
+            5: { halign: 'center', cellWidth: 11 },
+            6: { halign: 'right', cellWidth: 23 },
+            7: { halign: 'right', cellWidth: 24, fontStyle: 'bold' },
+          }
+        : {
+            0: { cellWidth: 32 },
+            1: { cellWidth: 20, halign: 'center' },
+            2: { cellWidth: 'auto' },
+          },
+    });
+
+    const lastTableY =
+      (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable
+        ?.finalY ?? cursorY + 30;
+    cursorY = lastTableY + 9;
+  }
+
+  // Tabela 2: Lançamentos de Caminhões (opcional)
   if (incluirCaminhoes) {
-    let nextY = lastTableY + 9;
-    if (nextY > 260) {
+    if (cursorY > 260) {
       doc.addPage();
-      nextY = 18;
+      cursorY = 18;
     }
 
     doc.setFont('helvetica', 'bold');
@@ -507,38 +604,47 @@ export async function exportarFolhaPdf(
     doc.text(
       `Lançamentos de Caminhões (${caminhoes.length})`,
       marginX,
-      nextY
+      cursorY
     );
 
     if (caminhoes.length === 0) {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
       doc.setTextColor(100, 100, 100);
-      doc.text('Nenhum caminhão lançado neste período.', marginX, nextY + 6);
+      doc.text('Nenhum caminhão lançado neste período.', marginX, cursorY + 6);
     } else {
       autoTable(doc, {
-        startY: nextY + 3,
+        startY: cursorY + 3,
         margin: { left: marginX, right: marginX, bottom: 18 },
-        head: [['Data', 'Horário', 'Caixas', 'Categoria', 'Placa / Obs.', 'Comissão']],
-        body: caminhoes.map((c) => [
-          formatDateBRFull(c.data),
-          c.horario || '-',
-          c.quantidadeCaixas !== null && c.quantidadeCaixas !== undefined
-            ? String(c.quantidadeCaixas)
-            : '-',
-          c.botaoLabel || 'Comissão',
-          c.identificacao || '-',
-          formatBRL(Number(c.valorComissao) || 0),
-        ]),
+        head: mostrarValores
+          ? [['Data', 'Horário', 'Caixas', 'Categoria', 'Doca / ID', 'Comissão']]
+          : [['Data', 'Horário', 'Caixas', 'Categoria', 'Doca / ID']],
+        body: caminhoes.map((c) => {
+          const row = [
+            formatDateBRFull(c.data),
+            c.horario || '-',
+            c.quantidadeCaixas !== null && c.quantidadeCaixas !== undefined
+              ? String(c.quantidadeCaixas)
+              : '-',
+            c.botaoLabel || 'Comissão',
+            c.identificacao || '-',
+          ];
+          if (mostrarValores) {
+            row.push(formatBRL(Number(c.valorComissao) || 0));
+          }
+          return row;
+        }),
         foot: [
-          [
-            'TOTAL',
-            '',
-            `${caminhoes.length} caminhões`,
-            '',
-            '',
-            formatBRL(periodo.totalComissoes),
-          ],
+          mostrarValores
+            ? [
+                'TOTAL',
+                '',
+                `${caminhoes.length} caminhões`,
+                '',
+                '',
+                formatBRL(periodo.totalComissoes),
+              ]
+            : ['TOTAL', '', `${caminhoes.length} caminhões`, '', ''],
         ],
         styles: {
           font: 'helvetica',
@@ -561,21 +667,29 @@ export async function exportarFolhaPdf(
         alternateRowStyles: {
           fillColor: [250, 250, 250],
         },
-        columnStyles: {
-          0: { cellWidth: 23 },
-          1: { cellWidth: 16, halign: 'center' },
-          2: { cellWidth: 18, halign: 'right' },
-          3: { cellWidth: 34 },
-          4: { cellWidth: 'auto' },
-          5: { cellWidth: 24, halign: 'right', fontStyle: 'bold' },
-        },
+        columnStyles: mostrarValores
+          ? {
+              0: { cellWidth: 23 },
+              1: { cellWidth: 16, halign: 'center' },
+              2: { cellWidth: 18, halign: 'center' },
+              3: { cellWidth: 'auto' },
+              4: { cellWidth: 24, halign: 'center' },
+              5: { cellWidth: 24, halign: 'right', fontStyle: 'bold' },
+            }
+          : {
+              0: { cellWidth: 26 },
+              1: { cellWidth: 20, halign: 'center' },
+              2: { cellWidth: 24, halign: 'center' },
+              3: { cellWidth: 'auto' },
+              4: { cellWidth: 28, halign: 'center' },
+            },
       });
     }
   }
 
   // Rodapé com numeração em todas as páginas
   const totalPages = doc.getNumberOfPages();
-  const geradoText = `Gerado em ${formatDateTimeBR(dados.geradoEm)} - Diárias Log`;
+  const geradoText = `Gerado em ${formatDateTimeBR(dados.geradoEm)}`;
   for (let i = 1; i <= totalPages; i += 1) {
     doc.setPage(i);
     const pageH = doc.internal.pageSize.getHeight();
@@ -591,6 +705,14 @@ export async function exportarFolhaPdf(
   }
 
   const filename = buildExportFilename(periodo, 'pdf');
+  return { doc, filename };
+}
+
+export async function exportarFolhaPdf(
+  dados: ExportacaoFolhaResponse,
+  options: ExportacaoOptions = {}
+): Promise<string> {
+  const { doc, filename } = await buildPdfDocument(dados, options);
   doc.save(filename);
   return filename;
 }
