@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Package, Save, X } from 'lucide-react';
+import { isValidHHmm } from '../../shared/dates';
 import { calcularComissaoPorCaixas } from '../../shared/finance';
 import type {
   BotaoComissaoDTO,
@@ -46,7 +47,9 @@ export function CaminhaoEditModal({
   const [caixasStr, setCaixasStr] = useState<string>(
     caminhao.quantidadeCaixas !== null ? String(caminhao.quantidadeCaixas) : ''
   );
-  const [horario, setHorario] = useState<string>(caminhao.horario);
+  const [horario, setHorario] = useState<string>(
+    isValidHHmm(caminhao.horario) ? caminhao.horario : '22:00'
+  );
   const [identificacao, setIdentificacao] = useState<string>(
     caminhao.identificacao
   );
@@ -115,7 +118,7 @@ export function CaminhaoEditModal({
       aria-modal="true"
       aria-label="Editar caminhão"
     >
-      <div className="w-full max-w-lg rounded-t-2xl sm:rounded-2xl border border-[#262626] bg-[#0A0A0A] p-5 pb-safe shadow-2xl">
+      <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[#262626] bg-[#0A0A0A] p-5 pb-safe shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-bold tracking-tight text-white">
             Editar Caminhão
@@ -216,14 +219,14 @@ export function CaminhaoEditModal({
 
           <div>
             <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
-              Placa / Identificação / Obs. (opcional)
+              Doca / ID (opcional)
             </label>
             <input
               type="text"
               maxLength={80}
               value={identificacao}
               onChange={(e) => setIdentificacao(e.target.value)}
-              placeholder="Ex.: ABC-1234 • Doca 3"
+              placeholder="Ex.: 12 ou Doca 12"
               className="w-full rounded-lg border border-[#262626] bg-black px-3.5 py-2.5 text-sm font-medium text-white placeholder:text-[#555555] focus:border-white/50 focus:outline-none"
             />
           </div>

@@ -17,6 +17,7 @@ import {
   clearAllUserCache,
   getCachedCalendario,
   getCachedResumo,
+  getOrCreateGuestId,
   getSessionToken,
   setCachedCalendario,
   setCachedResumo,
@@ -51,9 +52,11 @@ async function requestJson<T>(
   if (trackSave) notifySync('saving', null);
 
   const token = getSessionToken();
-  const authHeaders: Record<string, string> = token
-    ? { Authorization: `Bearer ${token}` }
-    : {};
+  const guestId = getOrCreateGuestId();
+  const authHeaders: Record<string, string> = {
+    'X-Guest-Id': guestId,
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
 
   try {
     const res = await fetch(url, {

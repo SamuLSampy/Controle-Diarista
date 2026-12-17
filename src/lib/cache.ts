@@ -8,9 +8,13 @@ import type {
 } from '../../shared/types';
 
 const SESSION_TOKEN_KEY = 'diarias_session_token';
+const GUEST_ID_KEY = 'diarias_guest_id';
 const AUTH_CACHE_KEY = 'diarias_cache_auth_v1';
 const LEGACY_CACHE_PREFIX = 'diarias_swr_v1:';
 const CACHE_PREFIX = 'diarias_swr_v2:';
+const GUEST_ID_REGEX = /^guest:[a-zA-Z0-9_-]{8,64}$/;
+
+let cachedGuestId: string | null = null;
 
 const memoryCache = new Map<string, unknown>();
 
@@ -95,8 +99,86 @@ export function setCachedAuth(auth: AuthMeResponse): void {
   writeStorage(AUTH_CACHE_KEY, auth);
 }
 
+function readGuestCookie(): string | null {
+  try {
+    if (typeof document === 'undefined' || !document.cookie) return null;
+    const prefix = `${GUEST_ID_KEY}=`;
+    for (const part of document.cookie.split(';')) {
+      const trimmed = part.trim();
+      if (trimmed.startsWith(prefix)) {
+        const val = decodeURIComponent(trimmed.slice(prefix.length)).trim();
+        if (GUEST_ID_REGEX.test(val)) return val;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function writeGuestCookie(guestId: string): void {
+  try {
+    if (typeof document === 'undefined') return;
+    document.cookie = `${GUEST_ID_KEY}=${encodeURIComponent(guestId)}; max-age=7776000; path=/; samesite=lax`;
+  } catch {
+    // ignore
+  }
+}
+
+export function getOrCreateGuestId(): string {
+  if (cachedGuestId && GUEST_ID_REGEX.test(cachedGuestId)) {
+    return cachedGuestId;
+  }
+
+  let fromStorage: string | null = null;
+  try {
+    const existing = window.localStorage.getItem(GUEST_ID_KEY);
+    if (existing && GUEST_ID_REGEX.test(existing.trim())) {
+      fromStorage = existing.trim();
+    }
+  } catch {
+    // ignore
+  }
+
+  const fromCookie = readGuestCookie();
+  if (fromStorage) {
+    cachedGuestId = fromStorage;
+    if (fromCookie !== fromStorage) {
+      writeGuestCookie(fromStorage);
+    }
+    return fromStorage;
+  }
+
+  if (fromCookie) {
+    cachedGuestId = fromCookie;
+    try {
+      window.localStorage.setItem(GUEST_ID_KEY, fromCookie);
+    } catch {
+      // ignore
+    }
+    return fromCookie;
+  }
+
+  const uuid =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  const generated = `guest:${uuid}`;
+  cachedGuestId = generated;
+
+  try {
+    window.localStorage.setItem(GUEST_ID_KEY, generated);
+  } catch {
+    // ignore
+  }
+  writeGuestCookie(generated);
+  return generated;
+}
+
 export function resolveCacheScope(auth: AuthMeResponse | null): string {
-  return auth?.authenticated && auth.user?.id ? auth.user.id : 'local';
+  return auth?.authenticated && auth.user?.id
+    ? auth.user.id
+    : getOrCreateGuestId();
 }
 
 function getScoped<T>(scope: string, subKey: string): T | null {

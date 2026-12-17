@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { signSessionToken, verifySessionToken } from '../server/auth.js';
-import { mapCaminhaoDoc } from '../server/services/financeiroService.js';
+import {
+  getReadUserIds,
+  isValidGuestUserId,
+  signSessionToken,
+  verifySessionToken,
+} from '../server/auth.js';
+import {
+  dedupeExpedientesForRead,
+  mapCaminhaoDoc,
+} from '../server/services/financeiroService.js';
 import {
   analisarTurno,
   computeTruckRecordedAt,
@@ -809,4 +817,38 @@ test('buildPdfDocument respeita layout Fechamento de Folha e toggles de seções
   const trucksOnlyRaw = trucksOnlyPdf.doc.output();
   assert.ok(trucksOnlyRaw.includes('amentos de Caminh'));
   assert.ok(!trucksOnlyRaw.includes('Detalhamento Di'));
+});
+
+test('isValidGuestUserId e getReadUserIds isolam Google e combinam guest com legado local', () => {
+  assert.equal(isValidGuestUserId('guest:12345678-abcd-efgh'), true);
+  assert.equal(isValidGuestUserId('local'), false);
+  assert.equal(isValidGuestUserId(''), false);
+  assert.equal(isValidGuestUserId('guest:abc'), false);
+  assert.equal(isValidGuestUserId('guest:com espaco!'), false);
+
+  assert.deepEqual(getReadUserIds('guest:12345678-abcd'), [
+    'guest:12345678-abcd',
+    'local',
+  ]);
+  assert.deepEqual(getReadUserIds('6b1acf762acaec2ebf514a41'), [
+    '6b1acf762acaec2ebf514a41',
+  ]);
+  assert.deepEqual(getReadUserIds('local'), ['local']);
+});
+
+test('dedupeExpedientesForRead prioriza o ID próprio do guest sobre legado local na mesma data', () => {
+  const docs = [
+    { userId: 'local', data: '2026-12-16', status: 'trabalhado' as const },
+    { userId: 'local', data: '2026-12-17', status: 'falta' as const },
+    { userId: 'guest:device-1111', data: '2026-12-17', status: 'trabalhado' as const },
+    { userId: 'guest:device-1111', data: '2026-12-18', status: 'trabalhado' as const },
+  ];
+
+  const deduped = dedupeExpedientesForRead(docs, 'guest:device-1111');
+  assert.equal(deduped.length, 3);
+  const byDate = new Map(deduped.map((d) => [d.data, d]));
+  assert.equal(byDate.get('2026-12-16')?.userId, 'local');
+  assert.equal(byDate.get('2026-12-17')?.userId, 'guest:device-1111');
+  assert.equal(byDate.get('2026-12-17')?.status, 'trabalhado');
+  assert.equal(byDate.get('2026-12-18')?.userId, 'guest:device-1111');
 });

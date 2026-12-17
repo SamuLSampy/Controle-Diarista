@@ -36,12 +36,13 @@ import type {
   ResumoCompletoResponse,
   WeekPresenteismoDTO,
 } from '../../shared/types.js';
-import { getGoogleClientId } from '../auth.js';
+import { getGoogleClientId, getReadUserIds } from '../auth.js';
 import { ensureDatabaseConnected } from '../db.js';
 import { CaminhaoModel } from '../models/Caminhao.js';
 import { ExpedienteModel } from '../models/Expediente.js';
 import {
   carregarDetalheDia,
+  dedupeExpedientesForRead,
   getOrCreateConfiguracao,
   mapCaminhaoDoc,
   mapExpedienteDoc,
@@ -75,13 +76,15 @@ resumoRouter.get('/bootstrap', async (req, res, next) => {
     );
 
     const clientId = getGoogleClientId();
+    const readIds = getReadUserIds(userId);
+    const readFilter = readIds.length > 1 ? { $in: readIds } : userId;
     const [expedienteAtual, hasLocalData] = await Promise.all([
       carregarDetalheDia(userId, turno.operationalDate, dataLocal, horaLocal),
       req.authUser
         ? Promise.resolve(false)
         : Promise.all([
-            ExpedienteModel.countDocuments({ userId: 'local' }),
-            CaminhaoModel.countDocuments({ userId: 'local' }),
+            ExpedienteModel.countDocuments({ userId: readFilter }),
+            CaminhaoModel.countDocuments({ userId: readFilter }),
           ]).then(([e, c]) => e > 0 || c > 0),
     ]);
 
@@ -193,21 +196,25 @@ resumoRouter.get('/resumo', async (req, res, next) => {
     const minCamDate = inicio < currentWeekStart ? inicio : currentWeekStart;
     const maxCamDate = fim > currentWeekEnd ? fim : currentWeekEnd;
 
-    const [expDocs, camDocs] = await Promise.all([
+    const readIds = getReadUserIds(userId);
+    const userFilter = readIds.length > 1 ? { $in: readIds } : userId;
+
+    const [expDocsRaw, camDocs] = await Promise.all([
       ExpedienteModel.find({
-        userId,
+        userId: userFilter,
         data: { $gte: minExpDate, $lte: maxExpDate },
       })
-        .select('data semanaInicio status diariaBase statusPresenteismoSemana valorPresenteismoAplicado observacoes')
+        .select('userId data semanaInicio status diariaBase statusPresenteismoSemana valorPresenteismoAplicado observacoes')
         .lean(),
       CaminhaoModel.find({
-        userId,
+        userId: userFilter,
         data: { $gte: minCamDate, $lte: maxCamDate },
       })
         .select('expedienteId data horario registradoEm quantidadeCaixas valorComissao identificacao botaoLabel botaoCor')
         .lean(),
     ]);
 
+    const expDocs = dedupeExpedientesForRead(expDocsRaw, userId);
     const allExps = expDocs.map(mapExpedienteDoc);
     const allCams = camDocs.map(mapCaminhaoDoc);
 
@@ -303,21 +310,25 @@ resumoRouter.get('/calendario', async (req, res, next) => {
     const weekStartMin = getOperationalWeekStart(inicio, config);
     const weekEndMax = addDays(getOperationalWeekStart(fim, config), 6);
 
-    const [expDocs, camDocs] = await Promise.all([
+    const readIds = getReadUserIds(userId);
+    const userFilter = readIds.length > 1 ? { $in: readIds } : userId;
+
+    const [expDocsRaw, camDocs] = await Promise.all([
       ExpedienteModel.find({
-        userId,
+        userId: userFilter,
         data: { $gte: weekStartMin, $lte: weekEndMax },
       })
-        .select('data semanaInicio status diariaBase statusPresenteismoSemana valorPresenteismoAplicado observacoes')
+        .select('userId data semanaInicio status diariaBase statusPresenteismoSemana valorPresenteismoAplicado observacoes')
         .lean(),
       CaminhaoModel.find({
-        userId,
+        userId: userFilter,
         data: { $gte: inicio, $lte: fim },
       })
         .select('data valorComissao')
         .lean(),
     ]);
 
+    const expDocs = dedupeExpedientesForRead(expDocsRaw, userId);
     const exps = expDocs.map(mapExpedienteDoc);
 
     const expByDate = new Map(exps.map((e) => [e.data, e]));
@@ -415,15 +426,18 @@ resumoRouter.get('/exportacao', async (req, res, next) => {
     const periodoWeekStart = getOperationalWeekStart(inicio, config);
     const periodoWeekEnd = addDays(getOperationalWeekStart(fim, config), 6);
 
-    const [expDocs, camDocs] = await Promise.all([
+    const readIds = getReadUserIds(userId);
+    const userFilter = readIds.length > 1 ? { $in: readIds } : userId;
+
+    const [expDocsRaw, camDocs] = await Promise.all([
       ExpedienteModel.find({
-        userId,
+        userId: userFilter,
         data: { $gte: periodoWeekStart, $lte: periodoWeekEnd },
       })
-        .select('data semanaInicio status diariaBase statusPresenteismoSemana valorPresenteismoAplicado observacoes')
+        .select('userId data semanaInicio status diariaBase statusPresenteismoSemana valorPresenteismoAplicado observacoes')
         .lean(),
       CaminhaoModel.find({
-        userId,
+        userId: userFilter,
         data: { $gte: inicio, $lte: fim },
       })
         .select('expedienteId data horario registradoEm quantidadeCaixas valorComissao identificacao botaoLabel botaoCor')
@@ -431,6 +445,7 @@ resumoRouter.get('/exportacao', async (req, res, next) => {
         .lean(),
     ]);
 
+    const expDocs = dedupeExpedientesForRead(expDocsRaw, userId);
     const exps = expDocs.map(mapExpedienteDoc);
     const caminhoes = camDocs.map(mapCaminhaoDoc);
 

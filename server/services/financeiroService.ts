@@ -25,6 +25,7 @@ import type {
   TipoFechamentoFolha,
   WeekPresenteismoDTO,
 } from '../../shared/types.js';
+import { getReadUserIds, isGuestUserId } from '../auth.js';
 import { CaminhaoModel } from '../models/Caminhao.js';
 import { ConfiguracaoModel } from '../models/Configuracao.js';
 import { ExpedienteModel } from '../models/Expediente.js';
@@ -177,8 +178,21 @@ export function invalidateConfigCache(userId?: string): void {
   else configCache.clear();
 }
 
+export function dedupeExpedientesForRead<
+  T extends { userId?: string; data: string }
+>(docs: T[], primaryUserId: string): T[] {
+  const byDate = new Map<string, T>();
+  for (const doc of docs) {
+    const existing = byDate.get(doc.data);
+    if (!existing || doc.userId === primaryUserId) {
+      byDate.set(doc.data, doc);
+    }
+  }
+  return Array.from(byDate.values());
+}
+
 export async function getOrCreateConfiguracao(
-  userId: string = 'local'
+  userId: string
 ): Promise<ConfiguracaoDTO> {
   const cached = configCache.get(userId);
   if (cached && cached.expiresAt > Date.now()) {
@@ -189,6 +203,17 @@ export async function getOrCreateConfiguracao(
   const existing = await ConfiguracaoModel.findOne({ userId }).lean();
   if (existing) {
     const mapped = mapConfigDoc(existing);
+    configCache.set(userId, {
+      config: mapped,
+      expiresAt: Date.now() + CONFIG_CACHE_TTL_MS,
+    });
+    return mapped;
+  }
+
+  // Para dispositivos sem login (guest:<uuid>), herda configuração de 'local' somente leitura
+  if (isGuestUserId(userId)) {
+    const legacyCfg = await ConfiguracaoModel.findOne({ userId: 'local' }).lean();
+    const mapped = legacyCfg ? mapConfigDoc(legacyCfg) : { ...DEFAULT_CONFIG };
     configCache.set(userId, {
       config: mapped,
       expiresAt: Date.now() + CONFIG_CACHE_TTL_MS,
@@ -217,8 +242,8 @@ export async function getOrCreateConfiguracao(
 }
 
 /**
- * Recalcula o status e o valor de presenteísmo de TODOS os expedientes
- * pertencentes à semana `semanaInicio` para um usuário, persistindo no MongoDB.
+ * Recalcula o status e o valor de presenteísmo dos expedientes pertencentes ao próprio `userId`
+ * na semana `semanaInicio` (considerando leitura combinada para convidados, mas gravando só em `userId`).
  */
 export async function recalcularPresenteismoSemana(
   userId: string,
@@ -227,11 +252,13 @@ export async function recalcularPresenteismoSemana(
   todayStr: string
 ): Promise<WeekPresenteismoDTO> {
   const semanaFim = addDays(semanaInicio, 6);
+  const readIds = getReadUserIds(userId);
   const docs = await ExpedienteModel.find({
-    userId,
+    userId: readIds.length > 1 ? { $in: readIds } : userId,
     data: { $gte: semanaInicio, $lte: semanaFim },
   }).lean();
-  const expedientes = docs.map(mapExpedienteDoc);
+  const deduped = dedupeExpedientesForRead(docs, userId);
+  const expedientes = deduped.map(mapExpedienteDoc);
   const weekEval = avaliarPresenteismoSemana(
     semanaInicio,
     expedientes,
@@ -239,9 +266,10 @@ export async function recalcularPresenteismoSemana(
     todayStr
   );
 
-  if (docs.length > 0) {
+  const ownDocs = docs.filter((doc) => doc.userId === userId);
+  if (ownDocs.length > 0) {
     await ExpedienteModel.bulkWrite(
-      docs.map((doc) => ({
+      ownDocs.map((doc) => ({
         updateOne: {
           filter: { _id: doc._id },
           update: {
@@ -265,11 +293,15 @@ export async function recalcularTodasSemanas(
   config: ConfiguracaoDTO,
   todayStr: string
 ): Promise<void> {
-  const allDocs = await ExpedienteModel.find({ userId }).lean();
-  if (allDocs.length === 0) return;
+  const readIds = getReadUserIds(userId);
+  const allDocs = await ExpedienteModel.find({
+    userId: readIds.length > 1 ? { $in: readIds } : userId,
+  }).lean();
+  const deduped = dedupeExpedientesForRead(allDocs, userId);
+  if (deduped.length === 0) return;
 
-  const grouped = new Map<string, typeof allDocs>();
-  for (const doc of allDocs) {
+  const grouped = new Map<string, typeof deduped>();
+  for (const doc of deduped) {
     const wk = getOperationalWeekStart(doc.data, config);
     const arr = grouped.get(wk);
     if (arr) arr.push(doc);
@@ -287,6 +319,7 @@ export async function recalcularTodasSemanas(
       todayStr
     );
     for (const doc of docs) {
+      if (doc.userId !== userId) continue;
       ops.push({
         updateOne: {
           filter: { _id: doc._id },
@@ -330,18 +363,23 @@ export async function carregarDetalheDia(
   );
   const operationalToday = turnoInfo.operationalDate;
 
-  const [weekDocs, caminhaoDocs] = await Promise.all([
+  const readIds = getReadUserIds(userId);
+  const userFilter = readIds.length > 1 ? { $in: readIds } : userId;
+
+  const [weekDocsRaw, caminhaoDocs] = await Promise.all([
     ExpedienteModel.find({
-      userId,
+      userId: userFilter,
       data: { $gte: semanaInicio, $lte: semanaFim },
     })
-      .select('data semanaInicio status diariaBase statusPresenteismoSemana valorPresenteismoAplicado observacoes')
+      .select('userId data semanaInicio status diariaBase statusPresenteismoSemana valorPresenteismoAplicado observacoes')
       .lean(),
-    CaminhaoModel.find({ userId, data })
+    CaminhaoModel.find({ userId: userFilter, data })
       .select('expedienteId data horario registradoEm quantidadeCaixas valorComissao identificacao botaoLabel botaoCor')
       .sort({ registradoEm: -1, createdAt: -1 })
       .lean(),
   ]);
+
+  const weekDocs = dedupeExpedientesForRead(weekDocsRaw, userId);
 
   const expedientesSemana = weekDocs.map(mapExpedienteDoc);
   const presenteismoSemana = avaliarPresenteismoSemana(

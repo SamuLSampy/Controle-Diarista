@@ -247,6 +247,7 @@ export function HistoricoView({
   };
 
   const syncAfterMutation = async (updatedDay: ExpedienteDetalheResponse) => {
+    dayReqIdRef.current += 1;
     setDayDetail(updatedDay);
     setObsInput(updatedDay.expediente?.observacoes ?? '');
     setCachedExpediente(cacheScope, updatedDay);
@@ -727,7 +728,7 @@ export function HistoricoView({
                   maxLength={80}
                   value={placaInput}
                   onChange={(e) => setPlacaInput(e.target.value)}
-                  placeholder="Placa / Obs. (opc.)"
+                  placeholder="Doca / ID (opc.)"
                   className="rounded-lg border border-[#262626] bg-[#0A0A0A] px-3 py-2 text-xs font-medium text-white placeholder:text-[#555555] focus:border-white/50 focus:outline-none"
                 />
               </div>

@@ -11,6 +11,7 @@ import {
 } from '../../shared/dates.js';
 import { calcularComissaoPorCaixas } from '../../shared/finance.js';
 import type { CorBotao } from '../../shared/types.js';
+import { getReadUserIds } from '../auth.js';
 import { ensureDatabaseConnected } from '../db.js';
 import { CaminhaoModel } from '../models/Caminhao.js';
 import { ExpedienteModel } from '../models/Expediente.js';
@@ -185,7 +186,11 @@ caminhoesRouter.put('/:id', async (req, res, next) => {
 
     await ensureDatabaseConnected();
     const userId = req.userId;
-    const existing = await CaminhaoModel.findOne({ _id: id, userId });
+    const readIds = getReadUserIds(userId);
+    const existing = await CaminhaoModel.findOne({
+      _id: id,
+      userId: readIds.length > 1 ? { $in: readIds } : userId,
+    });
     if (!existing) {
       res.status(404).json({ error: 'Caminhão não encontrado.' });
       return;
@@ -259,6 +264,11 @@ caminhoesRouter.put('/:id', async (req, res, next) => {
         typeof body.identificacao === 'string' ? body.identificacao.trim() : '';
     }
 
+    // Se estava no legado 'local', ao ser editado por este dispositivo passa a pertencer apenas a ele
+    if (existing.userId !== userId) {
+      existing.userId = userId;
+    }
+
     existing.quantidadeCaixas = quantidadeCaixas;
     existing.valorComissao = valorComissao;
     await existing.save();
@@ -283,9 +293,10 @@ caminhoesRouter.delete('/:id', async (req, res, next) => {
 
     await ensureDatabaseConnected();
     const userId = req.userId;
+    const readIds = getReadUserIds(userId);
     const deleted = await CaminhaoModel.findOneAndDelete({
       _id: id,
-      userId,
+      userId: readIds.length > 1 ? { $in: readIds } : userId,
     }).lean();
     if (!deleted) {
       res.status(404).json({ error: 'Caminhão não encontrado.' });

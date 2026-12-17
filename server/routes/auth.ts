@@ -2,6 +2,8 @@ import { Router } from 'express';
 import {
   clearSessionCookie,
   getGoogleClientId,
+  getReadUserIds,
+  isGuestUserId,
   setSessionCookie,
   verifyGoogleIdToken,
 } from '../auth.js';
@@ -14,10 +16,12 @@ import { invalidateConfigCache } from '../services/financeiroService.js';
 
 export const authRouter = Router();
 
-async function checkHasLocalData(): Promise<boolean> {
+async function checkHasLocalData(currentUserId: string): Promise<boolean> {
+  const readIds = getReadUserIds(currentUserId);
+  const userFilter = readIds.length > 1 ? { $in: readIds } : currentUserId;
   const [expCount, camCount] = await Promise.all([
-    ExpedienteModel.countDocuments({ userId: 'local' }),
-    CaminhaoModel.countDocuments({ userId: 'local' }),
+    ExpedienteModel.countDocuments({ userId: userFilter }),
+    CaminhaoModel.countDocuments({ userId: userFilter }),
   ]);
   return expCount > 0 || camCount > 0;
 }
@@ -39,7 +43,7 @@ authRouter.get('/me', async (req, res, next) => {
     }
 
     await ensureDatabaseConnected();
-    const hasLocalData = await checkHasLocalData();
+    const hasLocalData = await checkHasLocalData(req.userId);
 
     res.json({
       authenticated: false,
@@ -89,6 +93,7 @@ authRouter.post('/google', async (req, res, next) => {
     const userId = String(userDoc._id);
 
     const importLocalData = body.importLocalData !== false;
+    const sourceGuestId = isGuestUserId(req.userId) ? req.userId : null;
     if (importLocalData) {
       const [userExpCount, userCamCount, userCfg] = await Promise.all([
         ExpedienteModel.countDocuments({ userId }),
@@ -97,34 +102,83 @@ authRouter.post('/google', async (req, res, next) => {
       ]);
 
       if (userExpCount === 0 && userCamCount === 0) {
-        await Promise.all([
-          ExpedienteModel.updateMany({ userId: 'local' }, { $set: { userId } }),
-          CaminhaoModel.updateMany({ userId: 'local' }, { $set: { userId } }),
+        // 1. Move os dados exclusivos deste dispositivo (guest:<uuid>) para a conta Google
+        if (sourceGuestId) {
+          await Promise.all([
+            ExpedienteModel.updateMany({ userId: sourceGuestId }, { $set: { userId } }),
+            CaminhaoModel.updateMany({ userId: sourceGuestId }, { $set: { userId } }),
+          ]);
+        }
+
+        // 2. Copia o legado 'local' sem removê-lo/movê-lo, evitando apagar dados de outros colegas sem login
+        const [importedExps, legacyExps, legacyCams] = await Promise.all([
+          ExpedienteModel.find({ userId }).select('data').lean(),
+          ExpedienteModel.find({ userId: 'local' }).lean(),
+          CaminhaoModel.find({ userId: 'local' }).lean(),
         ]);
+
+        const existingDates = new Set(importedExps.map((e) => e.data));
+        const expsToClone = legacyExps.filter((e) => !existingDates.has(e.data));
+
+        if (expsToClone.length > 0) {
+          await ExpedienteModel.insertMany(
+            expsToClone.map((e) => ({
+              userId,
+              data: e.data,
+              semanaInicio: e.semanaInicio,
+              status: e.status,
+              diariaBase: e.diariaBase,
+              statusPresenteismoSemana: e.statusPresenteismoSemana,
+              valorPresenteismoAplicado: e.valorPresenteismoAplicado,
+              observacoes: e.observacoes ?? '',
+            })),
+            { ordered: false }
+          ).catch(() => undefined);
+        }
+
+        if (legacyCams.length > 0) {
+          await CaminhaoModel.insertMany(
+            legacyCams.map((c) => ({
+              userId,
+              data: c.data,
+              horario: c.horario,
+              registradoEm: c.registradoEm,
+              quantidadeCaixas: c.quantidadeCaixas ?? null,
+              valorComissao: c.valorComissao,
+              identificacao: c.identificacao ?? '',
+              botaoLabel: c.botaoLabel ?? '',
+              botaoCor: c.botaoCor ?? '',
+            }))
+          );
+        }
       }
 
       if (!userCfg) {
-        const localCfg = await ConfiguracaoModel.findOne({ userId: 'local' }).lean();
-        if (localCfg) {
+        const guestCfg = sourceGuestId
+          ? await ConfiguracaoModel.findOne({ userId: sourceGuestId }).lean()
+          : null;
+        const sourceCfg =
+          guestCfg ?? (await ConfiguracaoModel.findOne({ userId: 'local' }).lean());
+        if (sourceCfg) {
           await ConfiguracaoModel.findOneAndUpdate(
             { userId },
             {
               $setOnInsert: {
                 userId,
                 key: 'default',
-                nomeTurno: localCfg.nomeTurno,
-                configuracaoInicialConcluida: localCfg.configuracaoInicialConcluida,
-                valorDiaria: localCfg.valorDiaria,
-                presenteismoAtivo: localCfg.presenteismoAtivo,
-                valorPresenteismo: localCfg.valorPresenteismo,
-                metaDiasSemana: localCfg.metaDiasSemana,
-                diasFolgaSemana: localCfg.diasFolgaSemana,
-                tipoFechamentoFolha: localCfg.tipoFechamentoFolha,
-                diaFechamentoFolha: localCfg.diaFechamentoFolha,
-                diaSemanaFechamento: localCfg.diaSemanaFechamento,
-                horarioInicioExpediente: localCfg.horarioInicioExpediente,
-                horarioFimExpediente: localCfg.horarioFimExpediente,
-                botoesComissao: localCfg.botoesComissao,
+                nomeTurno: sourceCfg.nomeTurno,
+                configuracaoInicialConcluida: sourceCfg.configuracaoInicialConcluida,
+                valorDiaria: sourceCfg.valorDiaria,
+                presenteismoAtivo: sourceCfg.presenteismoAtivo,
+                valorPresenteismo: sourceCfg.valorPresenteismo,
+                metaDiasSemana: sourceCfg.metaDiasSemana,
+                diasFolgaSemana: sourceCfg.diasFolgaSemana,
+                tipoFechamentoFolha: sourceCfg.tipoFechamentoFolha,
+                diaFechamentoFolha: sourceCfg.diaFechamentoFolha,
+                diaSemanaFechamento: sourceCfg.diaSemanaFechamento,
+                horarioInicioExpediente: sourceCfg.horarioInicioExpediente,
+                horarioFimExpediente: sourceCfg.horarioFimExpediente,
+                botoesComissao: sourceCfg.botoesComissao,
               },
             },
             { upsert: true }

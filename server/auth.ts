@@ -6,7 +6,27 @@ import { ensureDatabaseConnected } from './db.js';
 import { UsuarioModel } from './models/Usuario.js';
 
 export const SESSION_COOKIE_NAME = 'diarias_session';
+export const GUEST_COOKIE_NAME = 'diarias_guest_id';
+export const GUEST_HEADER_NAME = 'x-guest-id';
 const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+const GUEST_ID_REGEX = /^guest:[a-zA-Z0-9_-]{8,64}$/;
+
+export function isValidGuestUserId(val: unknown): val is string {
+  return typeof val === 'string' && GUEST_ID_REGEX.test(val);
+}
+
+export function isGuestUserId(userId: string): boolean {
+  return userId.startsWith('guest:');
+}
+
+/**
+ * Usuários logados com Google leem apenas seu próprio userId.
+ * Usuários sem login (guest:<uuid>) leem seu próprio ID + o legado 'local'
+ * (somente leitura do legado; toda gravação vai para guest:<uuid>).
+ */
+export function getReadUserIds(userId: string): string[] {
+  return isGuestUserId(userId) ? [userId, 'local'] : [userId];
+}
 
 declare global {
   namespace Express {
@@ -150,7 +170,7 @@ function extractBearerToken(req: Request): string | null {
 
 export async function attachUserContext(
   req: Request,
-  _res: Response,
+  res: Response,
   next: NextFunction
 ): Promise<void> {
   req.userId = 'local';
@@ -162,46 +182,81 @@ export async function attachUserContext(
       ? cookieToken
       : extractBearerToken(req);
 
-  if (!rawToken) {
-    next();
-    return;
-  }
+  if (rawToken) {
+    const parsed = verifySessionToken(rawToken);
+    if (parsed) {
+      // Caminho rápido (0ms, sem consulta ao MongoDB): dados do usuário assinados no próprio token
+      if (typeof parsed.email === 'string' && typeof parsed.nome === 'string') {
+        req.userId = parsed.userId;
+        req.authUser = {
+          id: parsed.userId,
+          email: parsed.email,
+          nome: parsed.nome,
+          foto: typeof parsed.foto === 'string' ? parsed.foto : '',
+        };
+        next();
+        return;
+      }
 
-  const parsed = verifySessionToken(rawToken);
-  if (!parsed) {
-    next();
-    return;
-  }
-
-  // Caminho rápido (0ms, sem consulta ao MongoDB): dados do usuário assinados no próprio token
-  if (typeof parsed.email === 'string' && typeof parsed.nome === 'string') {
-    req.userId = parsed.userId;
-    req.authUser = {
-      id: parsed.userId,
-      email: parsed.email,
-      nome: parsed.nome,
-      foto: typeof parsed.foto === 'string' ? parsed.foto : '',
-    };
-    next();
-    return;
-  }
-
-  // Fallback para tokens antigos que continham apenas userId
-  try {
-    await ensureDatabaseConnected();
-    const userDoc = await UsuarioModel.findById(parsed.userId).lean();
-    if (userDoc) {
-      const id = String(userDoc._id);
-      req.userId = id;
-      req.authUser = {
-        id,
-        email: userDoc.email,
-        nome: userDoc.nome,
-        foto: userDoc.foto ?? '',
-      };
+      // Fallback para tokens antigos que continham apenas userId
+      try {
+        await ensureDatabaseConnected();
+        const userDoc = await UsuarioModel.findById(parsed.userId).lean();
+        if (userDoc) {
+          const id = String(userDoc._id);
+          req.userId = id;
+          req.authUser = {
+            id,
+            email: userDoc.email,
+            nome: userDoc.nome,
+            foto: userDoc.foto ?? '',
+          };
+          next();
+          return;
+        }
+      } catch {
+        // Mantém fallback seguro se o banco falhar
+      }
     }
-  } catch {
-    // Mantém fallback seguro se o banco falhar
+  }
+
+  // Sem login Google: identifica o dispositivo por X-Guest-Id (header ou cookie), nunca escrevendo em 'local'
+  const headerGuest = req.headers[GUEST_HEADER_NAME];
+  const rawHeaderGuest = Array.isArray(headerGuest) ? headerGuest[0] : headerGuest;
+  const cookieGuest = req.cookies?.[GUEST_COOKIE_NAME];
+  const validGuest = isValidGuestUserId(rawHeaderGuest?.trim())
+    ? rawHeaderGuest.trim()
+    : isValidGuestUserId(cookieGuest)
+      ? cookieGuest
+      : null;
+
+  if (validGuest) {
+    req.userId = validGuest;
+    if (cookieGuest !== validGuest) {
+      const isHttps =
+        Boolean(req.secure) || req.headers['x-forwarded-proto'] === 'https';
+      res.cookie(GUEST_COOKIE_NAME, validGuest, {
+        httpOnly: false,
+        sameSite: 'lax',
+        secure: isHttps,
+        maxAge: SESSION_TTL_MS,
+        expires: new Date(Date.now() + SESSION_TTL_MS),
+        path: '/',
+      });
+    }
+  } else {
+    const generated = `guest:${crypto.randomUUID()}`;
+    req.userId = generated;
+    const isHttps =
+      Boolean(req.secure) || req.headers['x-forwarded-proto'] === 'https';
+    res.cookie(GUEST_COOKIE_NAME, generated, {
+      httpOnly: false,
+      sameSite: 'lax',
+      secure: isHttps,
+      maxAge: SESSION_TTL_MS,
+      expires: new Date(Date.now() + SESSION_TTL_MS),
+      path: '/',
+    });
   }
 
   next();

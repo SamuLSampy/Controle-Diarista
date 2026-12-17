@@ -245,6 +245,8 @@ export function App() {
   };
 
   const handleHojeUpdated = (novoDetalhe: ExpedienteDetalheResponse) => {
+    // Invalida qualquer requisição antiga (ex.: disparada por focus/visibility) para não sobrescrever a edição
+    expReqIdRef.current += 1;
     setExpedienteAtual(novoDetalhe);
     setConfig(novoDetalhe.config);
     setActiveShiftDate(novoDetalhe.turnoInfo.operationalDate);
