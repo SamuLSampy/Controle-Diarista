@@ -218,15 +218,20 @@ export function CaminhaoEditModal({
           </div>
 
           <div>
-            <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
-              Doca / ID (opcional)
+            <label
+              htmlFor="editar-doca-id"
+              className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#888888]"
+            >
+              Doca / ID
             </label>
             <input
+              id="editar-doca-id"
               type="text"
+              inputMode="numeric"
               maxLength={80}
               value={identificacao}
               onChange={(e) => setIdentificacao(e.target.value)}
-              placeholder="Ex.: 12 ou Doca 12"
+              placeholder="00"
               className="w-full rounded-lg border border-[#262626] bg-black px-3.5 py-2.5 text-sm font-medium text-white placeholder:text-[#555555] focus:border-white/50 focus:outline-none"
             />
           </div>
