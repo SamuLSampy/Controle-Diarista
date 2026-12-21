@@ -223,6 +223,7 @@ export interface AuthMeResponse {
   googleClientId: string | null;
   user: UsuarioDTO | null;
   hasLocalData: boolean;
+  sessionToken?: string;
 }
 
 export interface BootstrapResponse {

@@ -8,7 +8,7 @@ import { UsuarioModel } from './models/Usuario.js';
 export const SESSION_COOKIE_NAME = 'diarias_session';
 export const GUEST_COOKIE_NAME = 'diarias_guest_id';
 export const GUEST_HEADER_NAME = 'x-guest-id';
-const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+const SESSION_TTL_MS = 365 * 24 * 60 * 60 * 1000;
 const GUEST_ID_REGEX = /^guest:[a-zA-Z0-9_-]{8,64}$/;
 
 export function isValidGuestUserId(val: unknown): val is string {

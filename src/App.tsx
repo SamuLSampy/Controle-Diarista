@@ -76,6 +76,7 @@ export function App() {
 
   const toastTimerRef = useRef<number | null>(null);
   const expReqIdRef = useRef(0);
+  const mountTimeRef = useRef(Date.now());
   const cacheScope = resolveCacheScope(auth);
 
   const notify = useCallback(
@@ -116,11 +117,12 @@ export function App() {
     const reqId = ++expReqIdRef.current;
     try {
       const boot = await api.getBootstrap();
-      if (reqId !== expReqIdRef.current) return;
-
+      // Sempre aplica o estado de autenticação do servidor mesmo se outra chamada de expediente tiver sido disparada
       const nextScope = resolveCacheScope(boot.auth);
       setAuth(boot.auth);
       setCachedAuth(boot.auth);
+
+      if (reqId !== expReqIdRef.current) return;
 
       setExpedienteAtual(boot.expedienteAtual);
       setConfig(boot.expedienteAtual.config);
@@ -206,8 +208,19 @@ export function App() {
 
   // Revalida o turno ativo quando o app volta ao foco/visibilidade (ex.: virou o turno ou reabriu PWA)
   useEffect(() => {
-    const syncActiveShiftOnResume = () => {
+    const syncActiveShiftOnResume = (event?: Event) => {
       if (document.visibilityState === 'hidden') return;
+      // Ignora pageshow do carregamento inicial (evita cancelar o loadBootstrap)
+      if (
+        event?.type === 'pageshow' &&
+        !(event as PageTransitionEvent).persisted
+      ) {
+        return;
+      }
+      // Ignora focus/visibility disparado logo na montagem enquanto bootstrap ainda executa
+      if (Date.now() - mountTimeRef.current < 1500) {
+        return;
+      }
       const liveDate = computeLiveOperationalDate(config);
       if (liveDate !== activeShiftDate) {
         setActiveShiftDate(liveDate);
@@ -299,6 +312,10 @@ export function App() {
           <AccountModal
             auth={auth}
             onClose={() => setAccountModalOpen(false)}
+            onAuthLoaded={(nextAuth) => {
+              setAuth(nextAuth);
+              setCachedAuth(nextAuth);
+            }}
             onAuthChanged={handleAuthChanged}
             onNotify={notify}
           />
@@ -377,6 +394,10 @@ export function App() {
         <AccountModal
           auth={auth}
           onClose={() => setAccountModalOpen(false)}
+          onAuthLoaded={(nextAuth) => {
+            setAuth(nextAuth);
+            setCachedAuth(nextAuth);
+          }}
           onAuthChanged={handleAuthChanged}
           onNotify={notify}
         />

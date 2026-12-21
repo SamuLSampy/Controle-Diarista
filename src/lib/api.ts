@@ -96,16 +96,24 @@ export const api = {
     return requestJson<HealthResponse>('/api/health');
   },
 
-  getBootstrap(): Promise<BootstrapResponse> {
+  async getBootstrap(): Promise<BootstrapResponse> {
     const dataLocal = getLocalTodayStr();
     const horaLocal = getLocalTimeHHmm();
-    return requestJson<BootstrapResponse>(
+    const res = await requestJson<BootstrapResponse>(
       `/api/bootstrap?dataLocal=${dataLocal}&horaLocal=${horaLocal}`
     );
+    if (res.auth?.sessionToken) {
+      setSessionToken(res.auth.sessionToken);
+    }
+    return res;
   },
 
-  getAuthMe(): Promise<AuthMeResponse> {
-    return requestJson<AuthMeResponse>('/api/auth/me');
+  async getAuthMe(): Promise<AuthMeResponse> {
+    const res = await requestJson<AuthMeResponse>('/api/auth/me');
+    if (res.sessionToken) {
+      setSessionToken(res.sessionToken);
+    }
+    return res;
   },
 
   async loginWithGoogle(

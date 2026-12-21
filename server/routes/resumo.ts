@@ -36,7 +36,7 @@ import type {
   ResumoCompletoResponse,
   WeekPresenteismoDTO,
 } from '../../shared/types.js';
-import { getGoogleClientId, getReadUserIds } from '../auth.js';
+import { getGoogleClientId, getReadUserIds, setSessionCookie } from '../auth.js';
 import { ensureDatabaseConnected } from '../db.js';
 import { CaminhaoModel } from '../models/Caminhao.js';
 import { ExpedienteModel } from '../models/Expediente.js';
@@ -88,12 +88,17 @@ resumoRouter.get('/bootstrap', async (req, res, next) => {
           ]).then(([e, c]) => e > 0 || c > 0),
     ]);
 
+    const renewedSessionToken = req.authUser
+      ? setSessionCookie(req, res, req.authUser)
+      : undefined;
+
     const auth: AuthMeResponse = {
       authenticated: Boolean(req.authUser),
       googleEnabled: Boolean(clientId),
       googleClientId: clientId,
       user: req.authUser,
       hasLocalData,
+      ...(renewedSessionToken ? { sessionToken: renewedSessionToken } : {}),
     };
 
     const payload: BootstrapResponse = {

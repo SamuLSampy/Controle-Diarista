@@ -30,14 +30,16 @@ authRouter.get('/me', async (req, res, next) => {
   try {
     const clientId = getGoogleClientId();
 
-    // Usuário já autenticado via token assinado: resposta instantânea (0 queries ao Mongo)
+    // Usuário já autenticado via token assinado: resposta instantânea (0 queries ao Mongo) e renovação por +365 dias
     if (req.authUser) {
+      const sessionToken = setSessionCookie(req, res, req.authUser);
       res.json({
         authenticated: true,
         googleEnabled: Boolean(clientId),
         googleClientId: clientId,
         user: req.authUser,
         hasLocalData: false,
+        sessionToken,
       });
       return;
     }

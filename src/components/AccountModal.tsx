@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
   KeyRound,
+  Loader2,
   LogOut,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   User,
@@ -15,6 +17,7 @@ import { GoogleLoginButton } from './GoogleLoginButton';
 interface AccountModalProps {
   auth: AuthMeResponse | null;
   onClose: () => void;
+  onAuthLoaded?: (nextAuth: AuthMeResponse) => void;
   onAuthChanged: () => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
@@ -22,11 +25,47 @@ interface AccountModalProps {
 export function AccountModal({
   auth,
   onClose,
+  onAuthLoaded,
   onAuthChanged,
   onNotify,
 }: AccountModalProps) {
   const [busy, setBusy] = useState(false);
   const [importLocal, setImportLocal] = useState(true);
+  const [localAuth, setLocalAuth] = useState<AuthMeResponse | null>(auth);
+  const [loadingAuth, setLoadingAuth] = useState<boolean>(auth === null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (auth !== null) {
+      setLocalAuth(auth);
+      setLoadingAuth(false);
+      setLoadError(null);
+    }
+  }, [auth]);
+
+  const fetchAuthStatus = useCallback(async () => {
+    setLoadingAuth(true);
+    setLoadError(null);
+    try {
+      const fresh = await api.getAuthMe();
+      setLocalAuth(fresh);
+      onAuthLoaded?.(fresh);
+    } catch (err) {
+      setLoadError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível verificar as opções de login.'
+      );
+    } finally {
+      setLoadingAuth(false);
+    }
+  }, [onAuthLoaded]);
+
+  useEffect(() => {
+    if (auth === null) {
+      void fetchAuthStatus();
+    }
+  }, [auth, fetchAuthStatus]);
 
   const handleGoogleCredential = async (credential: string) => {
     setBusy(true);
@@ -87,13 +126,32 @@ export function AccountModal({
           </button>
         </div>
 
-        {auth?.authenticated && auth.user ? (
+        {loadingAuth && !localAuth ? (
+          <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-[#262626] bg-black px-4 py-10 text-center">
+            <Loader2 className="h-6 w-6 animate-spin text-sky-400" />
+            <p className="text-sm font-medium text-[#EDEDED]">
+              Carregando opções de login...
+            </p>
+          </div>
+        ) : loadError && !localAuth ? (
+          <div className="space-y-3 rounded-xl border border-rose-500/40 bg-black p-4 text-center">
+            <p className="text-xs font-medium text-rose-300">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => void fetchAuthStatus()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white px-4 py-2 text-xs font-bold text-black hover:bg-[#EDEDED] active:scale-95"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Tentar novamente
+            </button>
+          </div>
+        ) : localAuth?.authenticated && localAuth.user ? (
           <div className="space-y-4">
             <div className="flex items-center gap-3.5 rounded-xl border border-[#262626] bg-black p-4">
-              {auth.user.foto ? (
+              {localAuth.user.foto ? (
                 <img
-                  src={auth.user.foto}
-                  alt={auth.user.nome}
+                  src={localAuth.user.foto}
+                  alt={localAuth.user.nome}
                   className="h-11 w-11 rounded-full border border-[#333333] object-cover"
                 />
               ) : (
@@ -103,10 +161,10 @@ export function AccountModal({
               )}
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold text-white">
-                  {auth.user.nome}
+                  {localAuth.user.nome}
                 </p>
                 <p className="truncate text-xs text-[#888888]">
-                  {auth.user.email}
+                  {localAuth.user.email}
                 </p>
                 <span className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
                   <CheckCircle2 className="h-3 w-3" />
@@ -125,7 +183,7 @@ export function AccountModal({
               Sair da Conta Google
             </button>
           </div>
-        ) : auth?.googleEnabled && auth.googleClientId ? (
+        ) : localAuth?.googleEnabled && localAuth.googleClientId ? (
           <div className="space-y-4">
             <p className="text-sm leading-relaxed text-[#A1A1A1]">
               Entre com sua conta <strong className="text-white">Google</strong> para
@@ -133,7 +191,7 @@ export function AccountModal({
               qualquer aparelho.
             </p>
 
-            {auth.hasLocalData && (
+            {localAuth.hasLocalData && (
               <label className="flex items-start gap-2.5 rounded-xl border border-[#262626] bg-black p-3 text-xs text-[#EDEDED]">
                 <input
                   type="checkbox"
@@ -150,7 +208,7 @@ export function AccountModal({
 
             <div className="rounded-xl border border-[#262626] bg-black p-4">
               <GoogleLoginButton
-                clientId={auth.googleClientId}
+                clientId={localAuth.googleClientId}
                 onCredential={handleGoogleCredential}
                 disabled={busy}
               />
