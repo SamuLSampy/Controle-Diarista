@@ -62,7 +62,7 @@ interface HistoricoViewProps {
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
-const WEEKDAY_HEADERS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
+const WEEKDAY_HEADERS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
 function buildPlaceholderCalendar(
   ano: number,
@@ -416,7 +416,7 @@ export function HistoricoView({
   }, [calendario, ano, mes, config, activeShiftDate]);
 
   const firstDayStr = formatDateStr(ano, mes, 1);
-  const leadingEmptyCells = getDayOfWeekISO(firstDayStr) - 1;
+  const leadingEmptyCells = getDayOfWeekISO(firstDayStr) % 7;
 
   return (
     <div className="space-y-4">
