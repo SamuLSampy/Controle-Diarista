@@ -716,3 +716,61 @@ export async function exportarFolhaPdf(
   doc.save(filename);
   return filename;
 }
+
+function formatDocaLabel(identificacao?: string): string | null {
+  const normalized = (identificacao ?? '').trim().replace(/\s+/g, ' ');
+  if (!normalized) return null;
+  if (/^doca\b/i.test(normalized)) return normalized;
+  return `Doca ${normalized}`;
+}
+
+/**
+ * Formata a lista de caminhões em texto simples para WhatsApp, sempre no formato fixo:
+ * `- DD/MM/YYYY - HH:mm - Categoria - Doca XX` (omitindo a doca quando não preenchida)
+ * (sem título, sem valores e independente dos checkboxes de Excel/PDF).
+ */
+export function formatarCaminhoesParaTransferencia(
+  dados: ExportacaoFolhaResponse
+): string {
+  if (!dados.caminhoes || dados.caminhoes.length === 0) return '';
+  return dados.caminhoes
+    .map((c) => {
+      const base = `- ${formatDateBRFull(c.data)} - ${c.horario || '-'} - ${c.botaoLabel || 'Comissão'}`;
+      const doca = formatDocaLabel(c.identificacao);
+      return doca ? `${base} - ${doca}` : base;
+    })
+    .join('\n');
+}
+
+export async function copiarTextoParaTransferencia(texto: string): Promise<void> {
+  if (
+    typeof navigator !== 'undefined' &&
+    navigator.clipboard &&
+    typeof navigator.clipboard.writeText === 'function'
+  ) {
+    try {
+      await navigator.clipboard.writeText(texto);
+      return;
+    } catch {
+      // Fallback via textarea para WebViews/mobile ou contextos sem permissão direta
+    }
+  }
+
+  const textarea = document.createElement('textarea');
+  textarea.value = texto;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.top = '-9999px';
+  textarea.style.left = '-9999px';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.focus();
+  textarea.select();
+  textarea.setSelectionRange(0, texto.length);
+
+  const ok = document.execCommand('copy');
+  document.body.removeChild(textarea);
+  if (!ok) {
+    throw new Error('Não foi possível copiar para a área de transferência.');
+  }
+}

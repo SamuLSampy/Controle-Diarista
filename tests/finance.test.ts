@@ -38,6 +38,7 @@ import {
   buildExcelWorkbook,
   buildExportFilename,
   buildPdfDocument,
+  formatarCaminhoesParaTransferencia,
 } from '../src/lib/exportacao.js';
 import type {
   BotaoComissaoDTO,
@@ -851,4 +852,48 @@ test('dedupeExpedientesForRead prioriza o ID próprio do guest sobre legado loca
   assert.equal(byDate.get('2026-12-17')?.userId, 'guest:device-1111');
   assert.equal(byDate.get('2026-12-17')?.status, 'trabalhado');
   assert.equal(byDate.get('2026-12-18')?.userId, 'guest:device-1111');
+});
+
+test('formatarCaminhoesParaTransferencia gera formato fixo para WhatsApp sem título nem valores', () => {
+  const basePayload = {
+    geradoEm: '2026-12-22T10:00:00.000Z',
+    hojeData: '2026-12-22',
+    usuario: { nome: 'Samuel', email: 'samuel@exemplo.com' },
+    config: DEFAULT_CONFIG,
+    periodo: calcularResumoPeriodo(
+      {
+        modo: 'folha',
+        inicio: '2026-12-17',
+        fim: '2026-12-23',
+        dataFechamento: '2026-12-24',
+        label: 'Folha Semanal • 17/12 a 23/12',
+      },
+      [],
+      [],
+      DEFAULT_CONFIG,
+      '2026-12-22'
+    ),
+    dias: [],
+    caminhoes: [
+      { ...makeCaminhao('2026-12-17', 5), horario: '02:32', botaoLabel: 'Carga Pequena', identificacao: '25' },
+      { ...makeCaminhao('2026-12-17', 10), horario: '04:12', botaoLabel: 'Carga Grande', identificacao: 'Doca  12' },
+      { ...makeCaminhao('2026-12-18', 5), horario: '22:12', botaoLabel: 'Carga Pequena', identificacao: '01' },
+      { ...makeCaminhao('2026-12-18', 5), horario: '23:00', botaoLabel: 'Carga Pequena', identificacao: '' },
+    ],
+  };
+
+  assert.equal(
+    formatarCaminhoesParaTransferencia(basePayload),
+    [
+      '- 17/12/2026 - 02:32 - Carga Pequena - Doca 25',
+      '- 17/12/2026 - 04:12 - Carga Grande - Doca 12',
+      '- 18/12/2026 - 22:12 - Carga Pequena - Doca 01',
+      '- 18/12/2026 - 23:00 - Carga Pequena',
+    ].join('\n')
+  );
+
+  assert.equal(
+    formatarCaminhoesParaTransferencia({ ...basePayload, caminhoes: [] }),
+    ''
+  );
 });

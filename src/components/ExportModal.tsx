@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   FileSpreadsheet,
   FileText,
   Loader2,
@@ -19,9 +21,18 @@ import {
   shiftActivePayrollCycle,
   shiftYearMonth,
 } from '../../shared/dates';
-import type { ConfiguracaoDTO, ModoPeriodo } from '../../shared/types';
+import type {
+  ConfiguracaoDTO,
+  ExportacaoFolhaResponse,
+  ModoPeriodo,
+} from '../../shared/types';
 import { api } from '../lib/api';
-import { exportarFolhaExcel, exportarFolhaPdf } from '../lib/exportacao';
+import {
+  copiarTextoParaTransferencia,
+  exportarFolhaExcel,
+  exportarFolhaPdf,
+  formatarCaminhoesParaTransferencia,
+} from '../lib/exportacao';
 import { formatDayMonthBR, getLocalTodayStr } from '../lib/format';
 
 interface ExportModalProps {
@@ -50,7 +61,51 @@ export function ExportModal({
   const [incluirDetalhamentoDiario, setIncluirDetalhamentoDiario] =
     useState<boolean>(true);
   const [incluirCaminhoes, setIncluirCaminhoes] = useState<boolean>(true);
-  const [exporting, setExporting] = useState<'excel' | 'pdf' | null>(null);
+  const [exporting, setExporting] = useState<'excel' | 'pdf' | 'copy' | null>(null);
+  const [copied, setCopied] = useState<boolean>(false);
+
+  const exportCacheRef = useRef<Map<string, ExportacaoFolhaResponse>>(new Map());
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Pré-carrega os dados do período selecionado para cópia instantânea (mantendo gesto no mobile)
+  useEffect(() => {
+    const key = `${modo}:${referencia}`;
+    setCopied(false);
+    if (exportCacheRef.current.has(key)) return;
+
+    let cancelled = false;
+    api
+      .getExportacao({ modo, referencia })
+      .then((dados) => {
+        if (!cancelled) {
+          exportCacheRef.current.set(key, dados);
+        }
+      })
+      .catch(() => {
+        // Silencioso; o clique tenta buscar novamente com feedback de erro
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [modo, referencia]);
+
+  const getOrFetchExportData = async (): Promise<ExportacaoFolhaResponse> => {
+    const key = `${modo}:${referencia}`;
+    const cached = exportCacheRef.current.get(key);
+    if (cached) return cached;
+    const fresh = await api.getExportacao({ modo, referencia });
+    exportCacheRef.current.set(key, fresh);
+    return fresh;
+  };
 
   const preview = useMemo(() => {
     if (modo === 'folha') {
@@ -101,7 +156,7 @@ export function ExportModal({
     if (exporting || nothingSelected) return;
     setExporting(formato);
     try {
-      const dados = await api.getExportacao({ modo, referencia });
+      const dados = await getOrFetchExportData();
       const exportOpts = {
         mostrarValores,
         incluirDetalhamentoDiario,
@@ -125,6 +180,37 @@ export function ExportModal({
     }
   };
 
+  const handleCopy = async () => {
+    if (exporting) return;
+    setExporting('copy');
+    try {
+      const dados = await getOrFetchExportData();
+      const texto = formatarCaminhoesParaTransferencia(dados);
+      if (!texto) {
+        onNotify('info', 'Nenhum caminhão lançado neste período para copiar.');
+        return;
+      }
+      await copiarTextoParaTransferencia(texto);
+      setCopied(true);
+      onNotify('success', 'Resultados Copiados');
+      if (copyTimerRef.current) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+      }, 2200);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível copiar para a área de transferência.'
+      );
+    } finally {
+      setExporting(null);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-3 backdrop-blur-sm sm:items-center"
@@ -140,7 +226,7 @@ export function ExportModal({
               Exportar Folha
             </h3>
             <p className="text-xs text-[#888888]">
-              Escolha o período desejado e baixe em Excel ou PDF.
+              Escolha o período desejado para exportar ou copiar.
             </p>
           </div>
           <button
@@ -268,38 +354,62 @@ export function ExportModal({
 
         {nothingSelected && (
           <p className="text-center text-[11px] font-medium text-amber-400">
-            Selecione ao menos uma opção acima para exportar.
+            Selecione ao menos uma opção acima para exportar Excel ou PDF.
           </p>
         )}
 
         {/* Botões de ação */}
-        <div className="grid grid-cols-2 gap-2.5 pt-1">
-          <button
-            type="button"
-            disabled={exporting !== null || nothingSelected}
-            onClick={() => handleExport('excel')}
-            className="flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-3 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50 active:scale-[0.98]"
-          >
-            {exporting === 'excel' ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <FileSpreadsheet className="h-4 w-4" />
-            )}
-            <span>Exportar Excel</span>
-          </button>
+        <div className="space-y-2.5 pt-1">
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              disabled={exporting !== null || nothingSelected}
+              onClick={() => handleExport('excel')}
+              className="flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-3 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50 active:scale-[0.98]"
+            >
+              {exporting === 'excel' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <FileSpreadsheet className="h-4 w-4" />
+              )}
+              <span>Exportar Excel</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={exporting !== null || nothingSelected}
+              onClick={() => handleExport('pdf')}
+              className="flex items-center justify-center gap-2 rounded-xl bg-white px-3 py-3 text-xs font-bold text-black transition hover:bg-[#EDEDED] disabled:opacity-50 active:scale-[0.98]"
+            >
+              {exporting === 'pdf' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <FileText className="h-4 w-4" />
+              )}
+              <span>Exportar PDF</span>
+            </button>
+          </div>
 
           <button
             type="button"
-            disabled={exporting !== null || nothingSelected}
-            onClick={() => handleExport('pdf')}
-            className="flex items-center justify-center gap-2 rounded-xl bg-white px-3 py-3 text-xs font-bold text-black transition hover:bg-[#EDEDED] disabled:opacity-50 active:scale-[0.98]"
+            disabled={exporting !== null}
+            onClick={handleCopy}
+            className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-3 text-xs font-bold transition disabled:opacity-50 active:scale-[0.98] ${
+              copied
+                ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                : 'border-[#262626] bg-black text-[#EDEDED] hover:border-[#444444] hover:bg-[#111111]'
+            }`}
           >
-            {exporting === 'pdf' ? (
+            {exporting === 'copy' ? (
               <Loader2 className="h-4 w-4 animate-spin" />
+            ) : copied ? (
+              <Check className="h-4 w-4" />
             ) : (
-              <FileText className="h-4 w-4" />
+              <Copy className="h-4 w-4" />
             )}
-            <span>Exportar PDF</span>
+            <span>
+              {copied ? 'Resultados Copiados' : 'Copiar para Transferência'}
+            </span>
           </button>
         </div>
       </div>
