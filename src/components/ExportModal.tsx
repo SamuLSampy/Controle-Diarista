@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   FileText,
   Loader2,
+  Share2,
   X,
 } from 'lucide-react';
 import {
@@ -28,6 +29,7 @@ import type {
 } from '../../shared/types';
 import { api } from '../lib/api';
 import {
+  compartilharTexto,
   copiarTextoParaTransferencia,
   exportarFolhaExcel,
   exportarFolhaPdf,
@@ -61,7 +63,7 @@ export function ExportModal({
   const [incluirDetalhamentoDiario, setIncluirDetalhamentoDiario] =
     useState<boolean>(true);
   const [incluirCaminhoes, setIncluirCaminhoes] = useState<boolean>(true);
-  const [exporting, setExporting] = useState<'excel' | 'pdf' | 'copy' | null>(null);
+  const [exporting, setExporting] = useState<'excel' | 'pdf' | 'copy' | 'share' | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
 
   const exportCacheRef = useRef<Map<string, ExportacaoFolhaResponse>>(new Map());
@@ -184,7 +186,9 @@ export function ExportModal({
     if (exporting) return;
     setExporting('copy');
     try {
-      const dados = await getOrFetchExportData();
+      const key = `${modo}:${referencia}`;
+      const cached = exportCacheRef.current.get(key);
+      const dados = cached ?? (await getOrFetchExportData());
       const texto = formatarCaminhoesParaTransferencia(dados);
       if (!texto) {
         onNotify('info', 'Nenhum caminhão lançado neste período para copiar.');
@@ -211,6 +215,41 @@ export function ExportModal({
     }
   };
 
+  const handleShare = async () => {
+    if (exporting) return;
+    setExporting('share');
+    try {
+      const key = `${modo}:${referencia}`;
+      const cached = exportCacheRef.current.get(key);
+      const dados = cached ?? (await getOrFetchExportData());
+      const texto = formatarCaminhoesParaTransferencia(dados);
+      if (!texto) {
+        onNotify('info', 'Nenhum caminhão lançado neste período para compartilhar.');
+        return;
+      }
+      const result = await compartilharTexto(texto);
+      if (result === 'copied_fallback') {
+        setCopied(true);
+        onNotify('info', 'Compartilhamento indisponível aqui — Resultados Copiados');
+        if (copyTimerRef.current) {
+          window.clearTimeout(copyTimerRef.current);
+        }
+        copyTimerRef.current = window.setTimeout(() => {
+          setCopied(false);
+        }, 2200);
+      }
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível compartilhar os resultados.'
+      );
+    } finally {
+      setExporting(null);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-3 backdrop-blur-sm sm:items-center"
@@ -226,7 +265,7 @@ export function ExportModal({
               Exportar Folha
             </h3>
             <p className="text-xs text-[#888888]">
-              Escolha o período desejado para exportar ou copiar.
+              Escolha o período desejado para exportar, copiar ou compartilhar.
             </p>
           </div>
           <button
@@ -390,27 +429,44 @@ export function ExportModal({
             </button>
           </div>
 
-          <button
-            type="button"
-            disabled={exporting !== null}
-            onClick={handleCopy}
-            className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-3 text-xs font-bold transition disabled:opacity-50 active:scale-[0.98] ${
-              copied
-                ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
-                : 'border-[#262626] bg-black text-[#EDEDED] hover:border-[#444444] hover:bg-[#111111]'
-            }`}
-          >
-            {exporting === 'copy' ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : copied ? (
-              <Check className="h-4 w-4" />
-            ) : (
-              <Copy className="h-4 w-4" />
-            )}
-            <span>
-              {copied ? 'Resultados Copiados' : 'Copiar para Transferência'}
-            </span>
-          </button>
+          <div className="flex items-stretch gap-2.5">
+            <button
+              type="button"
+              disabled={exporting !== null}
+              onClick={handleCopy}
+              className={`flex flex-1 items-center justify-center gap-2 rounded-xl border px-3 py-3 text-xs font-bold transition disabled:opacity-50 active:scale-[0.98] ${
+                copied
+                  ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                  : 'border-[#262626] bg-black text-[#EDEDED] hover:border-[#444444] hover:bg-[#111111]'
+              }`}
+            >
+              {exporting === 'copy' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : copied ? (
+                <Check className="h-4 w-4" />
+              ) : (
+                <Copy className="h-4 w-4" />
+              )}
+              <span>
+                {copied ? 'Resultados Copiados' : 'Copiar para Transferência'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={exporting !== null}
+              onClick={handleShare}
+              aria-label="Compartilhar"
+              title="Compartilhar"
+              className="flex w-12 shrink-0 items-center justify-center rounded-xl border border-[#262626] bg-black text-[#EDEDED] transition hover:border-[#444444] hover:bg-[#111111] disabled:opacity-50 active:scale-[0.98]"
+            >
+              {exporting === 'share' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Share2 className="h-4 w-4" />
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -774,3 +774,30 @@ export async function copiarTextoParaTransferencia(texto: string): Promise<void>
     throw new Error('Não foi possível copiar para a área de transferência.');
   }
 }
+
+export type ShareResult = 'shared' | 'cancelled' | 'copied_fallback';
+
+/**
+ * Abre o menu nativo de compartilhamento (Web Share API) enviando somente `text`,
+ * para que apps como WhatsApp recebam exatamente a lista formatada.
+ * Caso indisponível ou falhe (exceto cancelamento), copia como fallback.
+ */
+export async function compartilharTexto(texto: string): Promise<ShareResult> {
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function'
+  ) {
+    try {
+      await navigator.share({ text: texto });
+      return 'shared';
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return 'cancelled';
+      }
+      // Fallback para área de transferência em caso de erro inesperado
+    }
+  }
+
+  await copiarTextoParaTransferencia(texto);
+  return 'copied_fallback';
+}

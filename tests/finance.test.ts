@@ -38,6 +38,7 @@ import {
   buildExcelWorkbook,
   buildExportFilename,
   buildPdfDocument,
+  compartilharTexto,
   formatarCaminhoesParaTransferencia,
 } from '../src/lib/exportacao.js';
 import type {
@@ -918,4 +919,60 @@ test('formatarCaminhoesParaTransferencia gera formato fixo para WhatsApp sem tí
     formatarCaminhoesParaTransferencia({ ...basePayload, caminhoes: [] }),
     ''
   );
+});
+
+test('compartilharTexto usa navigator.share somente com text, ignora AbortError e cai no clipboard como fallback', async () => {
+  const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const setMockNavigator = (mock: unknown) => {
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      writable: true,
+      value: mock,
+    });
+  };
+
+  try {
+    const sample = '- 17/12/2026 - 02:32 - Carga Pequena - Doca 25';
+
+    // 1. navigator.share disponível e resolve -> envia somente { text }
+    let receivedPayload: ShareData | null = null;
+    setMockNavigator({
+      share: async (data: ShareData) => {
+        receivedPayload = data;
+      },
+    });
+    const resShared = await compartilharTexto(sample);
+    assert.equal(resShared, 'shared');
+    assert.deepEqual(receivedPayload, { text: sample });
+
+    // 2. AbortError (usuário fechou menu de compartilhamento) -> retorna 'cancelled'
+    setMockNavigator({
+      share: async () => {
+        const err = new Error('User cancelled');
+        err.name = 'AbortError';
+        throw err;
+      },
+    });
+    const resCancelled = await compartilharTexto(sample);
+    assert.equal(resCancelled, 'cancelled');
+
+    // 3. Sem navigator.share -> fallback para clipboard.writeText
+    let copiedText: string | null = null;
+    setMockNavigator({
+      clipboard: {
+        writeText: async (text: string) => {
+          copiedText = text;
+        },
+      },
+    });
+    const resFallback = await compartilharTexto(sample);
+    assert.equal(resFallback, 'copied_fallback');
+    assert.equal(copiedText, sample);
+  } finally {
+    if (originalDescriptor) {
+      Object.defineProperty(globalThis, 'navigator', originalDescriptor);
+    } else {
+      delete (globalThis as { navigator?: unknown }).navigator;
+    }
+  }
 });
