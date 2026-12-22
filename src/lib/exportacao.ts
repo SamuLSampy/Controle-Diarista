@@ -38,8 +38,8 @@ function sanitizeLabel(text: string): string {
 function formatDayStatusLabel(dia: ExportacaoDiaDTO): string {
   if (dia.status === 'trabalhado') return 'Presente';
   if (dia.status === 'falta') return 'Falta';
-  if (dia.status === 'folga') return 'Folga / Desativado';
-  if (dia.ehFolgaFixa) return 'Folga Fixa';
+  if (dia.status === 'folga') return 'Sem Operação';
+  if (dia.ehFolgaFixa) return 'Sem Operação';
   return 'Sem registro';
 }
 
@@ -119,7 +119,7 @@ export async function buildExcelWorkbook(
       ],
       ['Dias Trabalhados', periodo.diasTrabalhados],
       ['Faltas', periodo.diasFalta],
-      ['Folgas / Dias Desativados', periodo.diasDesativados],
+      ['Dias Sem Operação', periodo.diasDesativados],
       ['Total de Caminhões', periodo.totalCaminhoes],
     ];
 
@@ -179,7 +179,7 @@ export async function buildExcelWorkbook(
           [
             'TOTAL',
             '',
-            `${periodo.diasTrabalhados} trab. | ${periodo.diasFalta} falta(s) | ${periodo.diasDesativados} folga(s)`,
+            `${periodo.diasTrabalhados} trab. | ${periodo.diasFalta} falta(s) | ${periodo.diasDesativados} sem op.`,
             periodo.totalDiarias,
             periodo.totalPresenteismo,
             periodo.totalCaminhoes,
@@ -198,7 +198,7 @@ export async function buildExcelWorkbook(
           [
             'TOTAL',
             '',
-            `${periodo.diasTrabalhados} trab. | ${periodo.diasFalta} falta(s) | ${periodo.diasDesativados} folga(s)`,
+            `${periodo.diasTrabalhados} trab. | ${periodo.diasFalta} falta(s) | ${periodo.diasDesativados} sem op.`,
           ],
         ];
 
@@ -476,7 +476,7 @@ export async function buildPdfDocument(
     doc.setFontSize(8.5);
     doc.setTextColor(70, 70, 70);
     doc.text(
-      `Resumo: ${periodo.diasTrabalhados} trab. | ${periodo.diasFalta} falta(s) | ${periodo.diasDesativados} folga(s) - Comissões: ${comissoesResumo}`,
+      `Resumo: ${periodo.diasTrabalhados} trab. | ${periodo.diasFalta} falta(s) | ${periodo.diasDesativados} sem op. - Comissões: ${comissoesResumo}`,
       marginX,
       62
     );

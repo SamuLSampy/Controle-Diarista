@@ -641,6 +641,7 @@ test('buildExcelWorkbook gera 3 abas com totais exatos e respeita incluirCaminho
   const exps: ExpedienteDTO[] = [
     makeExpediente('2026-12-03', 'trabalhado'),
     makeExpediente('2026-12-04', 'trabalhado'),
+    makeExpediente('2026-12-05', 'folga'),
   ];
   const cams: CaminhaoDTO[] = [
     { ...makeCaminhao('2026-12-03', 10), horario: '23:10', quantidadeCaixas: 850, identificacao: 'ABC-1234', botaoLabel: '800+ caixas' },
@@ -686,11 +687,26 @@ test('buildExcelWorkbook gera 3 abas com totais exatos e respeita incluirCaminho
   const diarioRows = XLSX.utils.sheet_to_json<(string | number)[]>(parsed.Sheets['Diário'], { header: 1 });
   // 1 cabeçalho + 7 dias + 1 linha TOTAL = 9
   assert.equal(diarioRows.length, 9);
+  assert.equal(diarioRows[3][2], 'Sem Operação'); // 2026-12-05 (folga/desativado)
+  assert.equal(diarioRows[4][2], 'Sem Operação'); // 2026-12-06 (domingo/fixa)
   const totalRow = diarioRows[8];
   assert.equal(totalRow[0], 'TOTAL');
+  assert.equal(totalRow[2], '2 trab. | 0 falta(s) | 1 sem op.');
   assert.equal(totalRow[3], periodo.totalDiarias);
   assert.equal(totalRow[6], periodo.totalComissoes);
   assert.equal(totalRow[7], periodo.totalGeral);
+
+  const resumoRows = XLSX.utils.sheet_to_json<(string | number)[]>(parsed.Sheets['Resumo'], { header: 1 });
+  assert.ok(resumoRows.some((r) => r[0] === 'Dias Sem Operação' && r[1] === 1));
+  for (const sheetRows of [resumoRows, diarioRows]) {
+    for (const row of sheetRows) {
+      for (const cell of row) {
+        if (typeof cell === 'string') {
+          assert.ok(!/folga/i.test(cell), `Encontrado "folga" inesperado em: ${cell}`);
+        }
+      }
+    }
+  }
 
   const camRows = XLSX.utils.sheet_to_json<(string | number)[]>(parsed.Sheets['Caminhões'], { header: 1 });
   // 1 cabeçalho + 2 caminhões + 1 TOTAL = 4
@@ -752,7 +768,10 @@ test('buildPdfDocument respeita layout Fechamento de Folha e toggles de seções
   const cfg = { ...DEFAULT_CONFIG };
   const inicio = '2026-12-10';
   const fim = '2026-12-16';
-  const exps: ExpedienteDTO[] = [makeExpediente('2026-12-10', 'trabalhado')];
+  const exps: ExpedienteDTO[] = [
+    makeExpediente('2026-12-10', 'trabalhado'),
+    makeExpediente('2026-12-11', 'folga'),
+  ];
   const cams: CaminhaoDTO[] = [
     {
       ...makeCaminhao('2026-12-10', 10),
@@ -798,6 +817,9 @@ test('buildPdfDocument respeita layout Fechamento de Folha e toggles de seções
   assert.ok(fullRaw.includes('Doca / ID'));
   assert.ok(!fullRaw.includes('TOTAL A RECEBER'));
   assert.ok(!fullRaw.includes('samuel@exemplo.com'));
+  assert.ok(fullRaw.includes('Sem Opera'));
+  assert.ok(fullRaw.includes('1 sem op.'));
+  assert.ok(!/folga/i.test(fullRaw));
 
   // 2. Sem valores
   const noValPdf = await buildPdfDocument(payload, {
