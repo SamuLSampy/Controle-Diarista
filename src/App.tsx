@@ -6,6 +6,7 @@ import type {
   ExpedienteDetalheResponse,
 } from '../shared/types';
 import { AccountModal } from './components/AccountModal';
+import { AdminView } from './components/AdminView';
 import { BottomNav, type AppTab } from './components/BottomNav';
 import { ConfiguracoesView } from './components/ConfiguracoesView';
 import { ExpedienteView } from './components/ExpedienteView';
@@ -78,6 +79,13 @@ export function App() {
   const expReqIdRef = useRef(0);
   const mountTimeRef = useRef(Date.now());
   const cacheScope = resolveCacheScope(auth);
+  const isAdmin = Boolean(auth?.isAdmin);
+
+  useEffect(() => {
+    if (!isAdmin && activeTab === 'admin') {
+      setActiveTab('expediente');
+    }
+  }, [isAdmin, activeTab]);
 
   const notify = useCallback(
     (type: 'success' | 'error' | 'info', text: string) => {
@@ -386,9 +394,21 @@ export function App() {
             onNotify={notify}
           />
         )}
+
+        {activeTab === 'admin' && isAdmin && (
+          <AdminView
+            config={config}
+            onChanged={handleGlobalDataChanged}
+            onNotify={notify}
+          />
+        )}
       </main>
 
-      <BottomNav activeTab={activeTab} onChange={setActiveTab} />
+      <BottomNav
+        activeTab={activeTab}
+        isAdmin={isAdmin}
+        onChange={setActiveTab}
+      />
 
       {accountModalOpen && (
         <AccountModal

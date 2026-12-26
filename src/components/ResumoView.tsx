@@ -173,25 +173,34 @@ export function ResumoView({
               Expediente ({formatDayMonthBR(hoje.data)})
             </h2>
           </div>
-          <span
-            className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-              hoje.status === 'trabalhado'
-                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
+          <div className="flex flex-wrap items-center gap-1.5">
+            {hoje.adiadoParaProximaFolha && (
+              <span className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                Pago na próxima folha
+              </span>
+            )}
+            <span
+              className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                hoje.status === 'trabalhado'
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
+                  : hoje.status === 'falta'
+                    ? 'border-rose-500/40 bg-rose-500/10 text-rose-400'
+                    : hoje.status === 'folga'
+                      ? 'border-violet-500/40 bg-violet-500/10 text-violet-400'
+                      : 'border-[#262626] bg-black text-[#888888]'
+              }`}
+            >
+              {hoje.status === 'trabalhado'
+                ? 'Presente'
                 : hoje.status === 'falta'
-                  ? 'border-rose-500/40 bg-rose-500/10 text-rose-400'
+                  ? 'Falta'
                   : hoje.status === 'folga'
-                    ? 'border-violet-500/40 bg-violet-500/10 text-violet-400'
-                    : 'border-[#262626] bg-black text-[#888888]'
-            }`}
-          >
-            {hoje.status === 'trabalhado'
-              ? 'Presente'
-              : hoje.status === 'falta'
-                ? 'Falta'
-                : hoje.status === 'folga'
-                  ? 'Folga / Off'
-                  : 'Não marcado'}
-          </span>
+                    ? hoje.origemExcecao
+                      ? 'Sem Operação'
+                      : 'Folga / Off'
+                    : 'Não marcado'}
+            </span>
+          </div>
         </div>
 
         <div className="mt-3 grid grid-cols-3 gap-2">
@@ -233,8 +242,17 @@ export function ResumoView({
           <div className="flex items-center gap-2">
             <TrendingUp className="h-4 w-4 text-[#888888]" />
             <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
-              Semana Atual ({formatDayMonthBR(semanaAtual.semanaInicio)} a{' '}
-              {formatDayMonthBR(semanaAtual.semanaFimOperacional)})
+              Semana Atual (
+              {formatDayMonthBR(
+                semanaAtual.presenteismo.dias[0]?.data ?? semanaAtual.semanaInicio
+              )}{' '}
+              a{' '}
+              {formatDayMonthBR(
+                semanaAtual.presenteismo.dias[
+                  semanaAtual.presenteismo.dias.length - 1
+                ]?.data ?? semanaAtual.semanaFimOperacional
+              )}
+              )
             </h2>
           </div>
           <span className="text-base font-bold text-white tabular-nums">

@@ -5,12 +5,15 @@ import type {
   CaminhaoDTO,
   ConfiguracaoDTO,
   CorBotao,
+  EscopoExcecaoCalendario,
+  ExcecaoCalendarioDTO,
   ExpedienteDetalheResponse,
   ExportacaoFolhaResponse,
   HealthResponse,
   ModoPeriodo,
   ResumoCompletoResponse,
   StatusExpediente,
+  TipoExcecaoCalendario,
   UsuarioDTO,
 } from '../../shared/types';
 import {
@@ -310,6 +313,57 @@ export const api = {
     return requestJson<ExportacaoFolhaResponse>(
       `/api/exportacao?${qs.toString()}`
     );
+  },
+
+  getAdminExcecoes(): Promise<{ excecoes: ExcecaoCalendarioDTO[] }> {
+    return requestJson<{ excecoes: ExcecaoCalendarioDTO[] }>('/api/admin/excecoes');
+  },
+
+  createAdminExcecao(payload: {
+    data: string;
+    tipo: TipoExcecaoCalendario;
+    escopoTipo: EscopoExcecaoCalendario;
+    horarioInicio: string;
+    horarioFim: string;
+    cor: CorBotao;
+    motivo: string;
+    ativo?: boolean;
+  }): Promise<{ excecao: ExcecaoCalendarioDTO }> {
+    return requestJson<{ excecao: ExcecaoCalendarioDTO }>('/api/admin/excecoes', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      trackSave: true,
+    });
+  },
+
+  updateAdminExcecao(
+    id: string,
+    payload: Partial<{
+      data: string;
+      tipo: TipoExcecaoCalendario;
+      escopoTipo: EscopoExcecaoCalendario;
+      horarioInicio: string;
+      horarioFim: string;
+      cor: CorBotao;
+      motivo: string;
+      ativo: boolean;
+    }>
+  ): Promise<{ excecao: ExcecaoCalendarioDTO }> {
+    return requestJson<{ excecao: ExcecaoCalendarioDTO }>(
+      `/api/admin/excecoes/${id}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+        trackSave: true,
+      }
+    );
+  },
+
+  deleteAdminExcecao(id: string): Promise<{ ok: boolean }> {
+    return requestJson<{ ok: boolean }>(`/api/admin/excecoes/${id}`, {
+      method: 'DELETE',
+      trackSave: true,
+    });
   },
 };
 

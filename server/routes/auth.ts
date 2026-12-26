@@ -4,6 +4,7 @@ import {
   getGoogleClientId,
   getReadUserIds,
   isGuestUserId,
+  isUserAdmin,
   setSessionCookie,
   verifyGoogleIdToken,
 } from '../auth.js';
@@ -30,8 +31,10 @@ authRouter.get('/me', async (req, res, next) => {
   try {
     const clientId = getGoogleClientId();
 
-    // Usuário já autenticado via token assinado: resposta instantânea (0 queries ao Mongo) e renovação por +365 dias
+    // Usuário autenticado via token assinado: renova sessão e valida role no banco (nunca confia no cliente)
     if (req.authUser) {
+      await ensureDatabaseConnected();
+      const isAdmin = await isUserAdmin(req.userId);
       const sessionToken = setSessionCookie(req, res, req.authUser);
       res.json({
         authenticated: true,
@@ -39,6 +42,7 @@ authRouter.get('/me', async (req, res, next) => {
         googleClientId: clientId,
         user: req.authUser,
         hasLocalData: false,
+        isAdmin,
         sessionToken,
       });
       return;
@@ -53,6 +57,7 @@ authRouter.get('/me', async (req, res, next) => {
       googleClientId: clientId,
       user: null,
       hasLocalData,
+      isAdmin: false,
     });
   } catch (err) {
     next(err);
@@ -82,6 +87,7 @@ authRouter.post('/google', async (req, res, next) => {
         },
         $setOnInsert: {
           googleId: googleInfo.googleId,
+          role: 'user',
         },
       },
       { upsert: true, new: true, lean: true }
@@ -202,6 +208,7 @@ authRouter.post('/google', async (req, res, next) => {
     res.json({
       authenticated: true,
       user: userObj,
+      isAdmin: userDoc.role === 'admin',
       sessionToken,
     });
   } catch (err) {

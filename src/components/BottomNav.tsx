@@ -1,27 +1,36 @@
-import { BarChart3, CalendarDays, Settings, Truck } from 'lucide-react';
+import { BarChart3, CalendarDays, Settings, Shield, Truck } from 'lucide-react';
 
-export type AppTab = 'expediente' | 'resumo' | 'historico' | 'ajustes';
+export type AppTab = 'expediente' | 'resumo' | 'historico' | 'ajustes' | 'admin';
 
 interface BottomNavProps {
   activeTab: AppTab;
+  isAdmin?: boolean;
   onChange: (tab: AppTab) => void;
 }
 
-const ITEMS: Array<{ id: AppTab; label: string; Icon: typeof Truck }> = [
+const BASE_ITEMS: Array<{ id: AppTab; label: string; Icon: typeof Truck }> = [
   { id: 'expediente', label: 'Expediente', Icon: Truck },
   { id: 'resumo', label: 'Resumo', Icon: BarChart3 },
   { id: 'historico', label: 'Histórico', Icon: CalendarDays },
   { id: 'ajustes', label: 'Ajustes', Icon: Settings },
 ];
 
-export function BottomNav({ activeTab, onChange }: BottomNavProps) {
+export function BottomNav({ activeTab, isAdmin = false, onChange }: BottomNavProps) {
+  const items = isAdmin
+    ? [...BASE_ITEMS, { id: 'admin' as AppTab, label: 'Admin', Icon: Shield }]
+    : BASE_ITEMS;
+
   return (
     <nav
       aria-label="Navegação principal"
       className="fixed bottom-0 inset-x-0 z-40 border-t border-[#1F1F1F] bg-black/95 backdrop-blur-lg pb-safe"
     >
-      <div className="mx-auto grid max-w-lg grid-cols-4 px-2">
-        {ITEMS.map(({ id, label, Icon }) => {
+      <div
+        className={`mx-auto grid max-w-lg px-2 ${
+          isAdmin ? 'grid-cols-5' : 'grid-cols-4'
+        }`}
+      >
+        {items.map(({ id, label, Icon }) => {
           const active = activeTab === id;
           return (
             <button

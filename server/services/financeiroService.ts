@@ -12,22 +12,28 @@ import {
   DEFAULT_CONFIG,
   avaliarPresenteismoSemana,
   calcularResumoDia,
+  filtrarExcecoesDoUsuario,
+  getDatasTransferidasParaSemana,
 } from '../../shared/finance.js';
 import type {
   BotaoComissaoDTO,
   CaminhaoDTO,
   ConfiguracaoDTO,
   CorBotao,
+  EscopoExcecaoCalendario,
+  ExcecaoCalendarioDTO,
   ExpedienteDTO,
   ExpedienteDetalheResponse,
   StatusExpediente,
   StatusPresenteismo,
+  TipoExcecaoCalendario,
   TipoFechamentoFolha,
   WeekPresenteismoDTO,
 } from '../../shared/types.js';
 import { getReadUserIds, isGuestUserId } from '../auth.js';
 import { CaminhaoModel } from '../models/Caminhao.js';
 import { ConfiguracaoModel } from '../models/Configuracao.js';
+import { ExcecaoCalendarioModel } from '../models/ExcecaoCalendario.js';
 import { ExpedienteModel } from '../models/Expediente.js';
 
 export function mapConfigDoc(doc: {
@@ -168,14 +174,73 @@ export function mapCaminhaoDoc(doc: {
 }
 
 const CONFIG_CACHE_TTL_MS = 15_000;
+const EXCECOES_CACHE_TTL_MS = 10_000;
 const configCache = new Map<
   string,
   { config: ConfiguracaoDTO; expiresAt: number }
 >();
+let excecoesCache: {
+  items: ExcecaoCalendarioDTO[];
+  expiresAt: number;
+} | null = null;
 
 export function invalidateConfigCache(userId?: string): void {
   if (userId) configCache.delete(userId);
   else configCache.clear();
+}
+
+export function invalidateExcecoesCache(): void {
+  excecoesCache = null;
+}
+
+export function mapExcecaoDoc(doc: {
+  _id: unknown;
+  data: string;
+  tipo: TipoExcecaoCalendario;
+  escopoTipo?: EscopoExcecaoCalendario;
+  horarioInicio?: string;
+  horarioFim?: string;
+  cor?: CorBotao;
+  motivo?: string;
+  ativo?: boolean;
+  criadoPor?: string;
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
+}): ExcecaoCalendarioDTO {
+  const toIso = (val?: Date | string): string | undefined => {
+    if (!val) return undefined;
+    const d = val instanceof Date ? val : new Date(val);
+    return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+  };
+  return {
+    _id: String(doc._id),
+    data: doc.data,
+    tipo: doc.tipo,
+    escopoTipo: doc.escopoTipo === 'turno' ? 'turno' : 'todos',
+    horarioInicio: doc.horarioInicio ?? '',
+    horarioFim: doc.horarioFim ?? '',
+    cor: (doc.cor || 'violet') as CorBotao,
+    motivo: doc.motivo ?? '',
+    ativo: doc.ativo !== false,
+    criadoPor: doc.criadoPor ?? '',
+    createdAt: toIso(doc.createdAt),
+    updatedAt: toIso(doc.updatedAt),
+  };
+}
+
+export async function getExcecoesAtivas(): Promise<ExcecaoCalendarioDTO[]> {
+  if (excecoesCache && excecoesCache.expiresAt > Date.now()) {
+    return excecoesCache.items;
+  }
+  const docs = await ExcecaoCalendarioModel.find({ ativo: true })
+    .sort({ data: 1, createdAt: 1 })
+    .lean();
+  const items = docs.map(mapExcecaoDoc);
+  excecoesCache = {
+    items,
+    expiresAt: Date.now() + EXCECOES_CACHE_TTL_MS,
+  };
+  return items;
 }
 
 export function dedupeExpedientesForRead<
@@ -252,10 +317,20 @@ export async function recalcularPresenteismoSemana(
   todayStr: string
 ): Promise<WeekPresenteismoDTO> {
   const semanaFim = addDays(semanaInicio, 6);
+  const excecoes = await getExcecoesAtivas();
+  const incomingDates = getDatasTransferidasParaSemana(
+    semanaInicio,
+    config,
+    excecoes
+  ).map((e) => e.data);
+  const minDate = incomingDates.reduce(
+    (min, d) => (d < min ? d : min),
+    semanaInicio
+  );
   const readIds = getReadUserIds(userId);
   const docs = await ExpedienteModel.find({
     userId: readIds.length > 1 ? { $in: readIds } : userId,
-    data: { $gte: semanaInicio, $lte: semanaFim },
+    data: { $gte: minDate, $lte: semanaFim },
   }).lean();
   const deduped = dedupeExpedientesForRead(docs, userId);
   const expedientes = deduped.map(mapExpedienteDoc);
@@ -263,10 +338,13 @@ export async function recalcularPresenteismoSemana(
     semanaInicio,
     expedientes,
     config,
-    todayStr
+    todayStr,
+    excecoes
   );
 
-  const ownDocs = docs.filter((doc) => doc.userId === userId);
+  const ownDocs = docs.filter(
+    (doc) => doc.userId === userId && doc.data >= semanaInicio && doc.data <= semanaFim
+  );
   if (ownDocs.length > 0) {
     await ExpedienteModel.bulkWrite(
       ownDocs.map((doc) => ({
@@ -294,12 +372,16 @@ export async function recalcularTodasSemanas(
   todayStr: string
 ): Promise<void> {
   const readIds = getReadUserIds(userId);
-  const allDocs = await ExpedienteModel.find({
-    userId: readIds.length > 1 ? { $in: readIds } : userId,
-  }).lean();
+  const [allDocs, excecoes] = await Promise.all([
+    ExpedienteModel.find({
+      userId: readIds.length > 1 ? { $in: readIds } : userId,
+    }).lean(),
+    getExcecoesAtivas(),
+  ]);
   const deduped = dedupeExpedientesForRead(allDocs, userId);
   if (deduped.length === 0) return;
 
+  const dedupedByDate = new Map(deduped.map((d) => [d.data, d]));
   const grouped = new Map<string, typeof deduped>();
   for (const doc of deduped) {
     const wk = getOperationalWeekStart(doc.data, config);
@@ -311,12 +393,22 @@ export async function recalcularTodasSemanas(
   const ops = [] as Parameters<typeof ExpedienteModel.bulkWrite>[0];
 
   for (const [semanaInicio, docs] of grouped.entries()) {
-    const expedientes = docs.map(mapExpedienteDoc);
+    const evalDocs = [...docs];
+    const seen = new Set(evalDocs.map((d) => d.data));
+    for (const ex of getDatasTransferidasParaSemana(semanaInicio, config, excecoes)) {
+      const inc = dedupedByDate.get(ex.data);
+      if (inc && !seen.has(inc.data)) {
+        evalDocs.push(inc);
+        seen.add(inc.data);
+      }
+    }
+    const expedientes = evalDocs.map(mapExpedienteDoc);
     const weekEval = avaliarPresenteismoSemana(
       semanaInicio,
       expedientes,
       config,
-      todayStr
+      todayStr,
+      excecoes
     );
     for (const doc of docs) {
       if (doc.userId !== userId) continue;
@@ -347,10 +439,22 @@ export async function carregarDetalheDia(
   calendarDateStr?: string,
   horaLocal?: string
 ): Promise<ExpedienteDetalheResponse> {
-  const config = await getOrCreateConfiguracao(userId);
+  const [config, excecoesAtivas] = await Promise.all([
+    getOrCreateConfiguracao(userId),
+    getExcecoesAtivas(),
+  ]);
   const { inicio: semanaInicio, fim: semanaFim } = getOperationalWeekBounds(
     data,
     config
+  );
+  const incomingDates = getDatasTransferidasParaSemana(
+    semanaInicio,
+    config,
+    excecoesAtivas
+  ).map((e) => e.data);
+  const minWeekDate = incomingDates.reduce(
+    (min, d) => (d < min ? d : min),
+    semanaInicio
   );
 
   const refCalendarDate = calendarDateStr || getBrazilTodayStr();
@@ -369,7 +473,7 @@ export async function carregarDetalheDia(
   const [weekDocsRaw, caminhaoDocs] = await Promise.all([
     ExpedienteModel.find({
       userId: userFilter,
-      data: { $gte: semanaInicio, $lte: semanaFim },
+      data: { $gte: minWeekDate, $lte: semanaFim },
     })
       .select('userId data semanaInicio status diariaBase statusPresenteismoSemana valorPresenteismoAplicado observacoes')
       .lean(),
@@ -386,7 +490,8 @@ export async function carregarDetalheDia(
     semanaInicio,
     expedientesSemana,
     config,
-    operationalToday
+    operationalToday,
+    excecoesAtivas
   );
 
   const expediente = expedientesSemana.find((e) => e.data === data) ?? null;
@@ -395,6 +500,12 @@ export async function carregarDetalheDia(
     expediente.valorPresenteismoAplicado =
       expediente.status === 'trabalhado' ? presenteismoSemana.valorPorDia : 0;
   }
+
+  const excecoesDia = filtrarExcecoesDoUsuario(excecoesAtivas, config).filter(
+    (ex) => ex.data === data
+  );
+  const semOpEx = excecoesDia.find((e) => e.tipo === 'sem_operacao');
+  const adiarEx = excecoesDia.find((e) => e.tipo === 'adiar_pagamento');
 
   const caminhoes = caminhaoDocs.map(mapCaminhaoDoc);
   const resumoDia = calcularResumoDia(
@@ -405,6 +516,20 @@ export async function carregarDetalheDia(
     config
   );
 
+  if (!expediente && semOpEx) {
+    resumoDia.status = 'folga';
+    resumoDia.origemExcecao = true;
+    resumoDia.excecaoTipo = 'sem_operacao';
+    resumoDia.excecaoCor = semOpEx.cor;
+    resumoDia.excecaoMotivo = semOpEx.motivo;
+  }
+  if (adiarEx) {
+    resumoDia.adiadoParaProximaFolha = true;
+    resumoDia.excecaoTipo = 'adiar_pagamento';
+    resumoDia.excecaoCor = adiarEx.cor;
+    resumoDia.excecaoMotivo = adiarEx.motivo;
+  }
+
   return {
     data,
     ehFechamentoFolha: isPayrollClosingDateByConfig(data, config),
@@ -414,5 +539,6 @@ export async function carregarDetalheDia(
     caminhoes,
     presenteismoSemana,
     resumoDia,
+    excecoesDia,
   };
 }

@@ -36,11 +36,15 @@ function sanitizeLabel(text: string): string {
 }
 
 function formatDayStatusLabel(dia: ExportacaoDiaDTO): string {
-  if (dia.status === 'trabalhado') return 'Presente';
-  if (dia.status === 'falta') return 'Falta';
-  if (dia.status === 'folga') return 'Sem Operação';
-  if (dia.ehFolgaFixa) return 'Sem Operação';
-  return 'Sem registro';
+  if (dia.adiadoParaProximaFolha) return 'Pago na próxima folha';
+  let baseLabel = 'Sem registro';
+  if (dia.status === 'trabalhado') baseLabel = 'Presente';
+  else if (dia.status === 'falta') baseLabel = 'Falta';
+  else if (dia.status === 'folga') baseLabel = 'Sem Operação';
+  else if (dia.ehFolgaFixa) baseLabel = 'Sem Operação';
+  return dia.transferidoDaFolhaAnterior
+    ? `${baseLabel} (Folha anterior)`
+    : baseLabel;
 }
 
 function formatCurrencyColumns(

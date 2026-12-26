@@ -32,6 +32,8 @@ import {
   avaliarPresenteismoSemana,
   calcularComissaoPorCaixas,
   calcularResumoPeriodo,
+  calcularResumoSemana,
+  excecaoAplicaAoUsuario,
   montarDiasExportacao,
 } from '../shared/finance.js';
 import {
@@ -44,6 +46,7 @@ import {
 import type {
   BotaoComissaoDTO,
   CaminhaoDTO,
+  ExcecaoCalendarioDTO,
   ExpedienteDTO,
 } from '../shared/types.js';
 
@@ -975,4 +978,212 @@ test('compartilharTexto usa navigator.share somente com text, ignora AbortError 
       delete (globalThis as { navigator?: unknown }).navigator;
     }
   }
+});
+
+test('exceção sem_operacao desativa dia, reduz meta e respeita prioridade do usuário se trabalhar', () => {
+  const cfg = {
+    ...DEFAULT_CONFIG,
+    tipoFechamentoFolha: 'semanal' as const,
+    diaSemanaFechamento: 4, // Quinta -> semana Qui..Qua
+    diasFolgaSemana: [6], // Sábado
+    metaDiasSemana: 6,
+    valorDiaria: 120,
+    valorPresenteismo: 10,
+  };
+  const excecoes: ExcecaoCalendarioDTO[] = [
+    {
+      _id: 'ex-24',
+      data: '2026-12-24',
+      tipo: 'sem_operacao',
+      escopoTipo: 'todos',
+      horarioInicio: '',
+      horarioFim: '',
+      cor: 'cyan',
+      motivo: 'Véspera de Natal',
+      ativo: true,
+    },
+  ];
+
+  // Sem registro manual no dia 24/12: aparece como 'folga' (origemExcecao) com cor 'cyan' e meta cai de 6 para 5
+  const exps5 = [
+    makeExpediente('2026-12-25', 'trabalhado'),
+    makeExpediente('2026-12-27', 'trabalhado'),
+    makeExpediente('2026-12-28', 'trabalhado'),
+    makeExpediente('2026-12-29', 'trabalhado'),
+    makeExpediente('2026-12-30', 'trabalhado'),
+  ];
+  const evAuto = avaliarPresenteismoSemana('2026-12-24', exps5, cfg, '2026-12-31', excecoes);
+  assert.equal(evAuto.dias[0].data, '2026-12-24');
+  assert.equal(evAuto.dias[0].status, 'folga');
+  assert.equal(evAuto.dias[0].origemExcecao, true);
+  assert.equal(evAuto.dias[0].corDestaque, 'cyan');
+  assert.equal(evAuto.metaEfetiva, 5);
+  assert.equal(evAuto.status, 'ativo');
+  assert.equal(evAuto.valorTotal, 50);
+
+  // Se o colega trabalhou no dia 24/12 e marcou 'trabalhado', a marcação dele TEM PRIORIDADE
+  const expsCom24 = [makeExpediente('2026-12-24', 'trabalhado'), ...exps5];
+  const evOverride = avaliarPresenteismoSemana('2026-12-24', expsCom24, cfg, '2026-12-31', excecoes);
+  assert.equal(evOverride.dias[0].status, 'trabalhado');
+  assert.equal(Boolean(evOverride.dias[0].origemExcecao), false);
+  assert.equal(evOverride.metaEfetiva, 6);
+  assert.equal(evOverride.diasTrabalhados, 6);
+  assert.equal(evOverride.valorTotal, 60);
+});
+
+test('adiar_pagamento em 23/12 + sem_operacao em 24/12 move QUA 23 para antes de QUI 24 com totais exatos', () => {
+  const cfg = {
+    ...DEFAULT_CONFIG,
+    tipoFechamentoFolha: 'semanal' as const,
+    diaSemanaFechamento: 4, // Quinta -> folhas Qui..Qua
+    diasFolgaSemana: [6], // Sábado
+    metaDiasSemana: 6,
+    valorDiaria: 120,
+    valorPresenteismo: 10,
+    horarioInicioExpediente: '22:00',
+    horarioFimExpediente: '06:00',
+  };
+
+  const excecoes: ExcecaoCalendarioDTO[] = [
+    {
+      _id: 'ex-adiar-23',
+      data: '2026-12-23',
+      tipo: 'adiar_pagamento',
+      escopoTipo: 'turno',
+      horarioInicio: '22:00',
+      horarioFim: '06:00',
+      cor: 'amber',
+      motivo: 'Pago na próxima folha',
+      ativo: true,
+    },
+    {
+      _id: 'ex-semop-24',
+      data: '2026-12-24',
+      tipo: 'sem_operacao',
+      escopoTipo: 'todos',
+      horarioInicio: '',
+      horarioFim: '',
+      cor: 'cyan',
+      motivo: 'Sem operação Natal',
+      ativo: true,
+    },
+  ];
+
+  const allExps: ExpedienteDTO[] = [
+    // Semana 1: 17/12 (Qui) .. 23/12 (Qua) — 6 dias trabalhados (Sáb 19 folga fixa)
+    makeExpediente('2026-12-17', 'trabalhado'),
+    makeExpediente('2026-12-18', 'trabalhado'),
+    makeExpediente('2026-12-20', 'trabalhado'),
+    makeExpediente('2026-12-21', 'trabalhado'),
+    makeExpediente('2026-12-22', 'trabalhado'),
+    makeExpediente('2026-12-23', 'trabalhado'),
+    // Semana 2: 24/12 (Qui) .. 30/12 (Qua) — 24 sem_operacao, 25..30 trabalhados (5 dias)
+    makeExpediente('2026-12-25', 'trabalhado'),
+    makeExpediente('2026-12-27', 'trabalhado'),
+    makeExpediente('2026-12-28', 'trabalhado'),
+    makeExpediente('2026-12-29', 'trabalhado'),
+    makeExpediente('2026-12-30', 'trabalhado'),
+  ];
+
+  const allCams: CaminhaoDTO[] = [
+    makeCaminhao('2026-12-22', 10),
+    makeCaminhao('2026-12-23', 15), // Deve sair da folha 1 e entrar na folha 2
+    makeCaminhao('2026-12-28', 20),
+  ];
+
+  // Folha 1 (17/12 a 23/12): paga 5 dias (17, 18, 20, 21, 22) + R$ 10 comissão; 23 marcado como adiado
+  const sem1 = calcularResumoSemana('2026-12-17', allExps, allCams, cfg, '2026-12-31', excecoes);
+  assert.equal(sem1.presenteismo.metaEfetiva, 5);
+  assert.equal(sem1.presenteismo.status, 'ativo');
+  assert.equal(sem1.totalDiarias, 5 * 120);
+  assert.equal(sem1.totalPresenteismo, 5 * 10);
+  assert.equal(sem1.totalComissoes, 10);
+  assert.equal(sem1.totalGeral, 660);
+  assert.equal(sem1.presenteismo.dias[6].data, '2026-12-23');
+  assert.equal(sem1.presenteismo.dias[6].adiadoParaProximaFolha, true);
+  assert.equal(sem1.presenteismo.dias[6].corDestaque, 'amber');
+
+  const per1 = calcularResumoPeriodo(
+    { modo: 'folha', inicio: '2026-12-17', fim: '2026-12-23', dataFechamento: '2026-12-24' },
+    allExps,
+    allCams,
+    cfg,
+    '2026-12-31',
+    excecoes
+  );
+  assert.equal(per1.totalGeral, 660);
+  assert.equal(per1.totalCaminhoes, 1);
+
+  // Folha 2 (24/12 a 30/12): 8 dias exibidos começando por QUA 23 antes de QUI 24!
+  const sem2 = calcularResumoSemana('2026-12-24', allExps, allCams, cfg, '2026-12-31', excecoes);
+  assert.equal(sem2.presenteismo.dias.length, 8);
+  assert.equal(sem2.presenteismo.dias[0].data, '2026-12-23');
+  assert.equal(sem2.presenteismo.dias[0].diaSemanaLabel, 'Qua');
+  assert.equal(sem2.presenteismo.dias[0].transferidoDaFolhaAnterior, true);
+  assert.equal(sem2.presenteismo.dias[0].corDestaque, 'amber');
+  assert.equal(sem2.presenteismo.dias[1].data, '2026-12-24');
+  assert.equal(sem2.presenteismo.dias[1].status, 'folga');
+  assert.equal(sem2.presenteismo.dias[1].corDestaque, 'cyan');
+  assert.equal(sem2.presenteismo.metaEfetiva, 6); // 6 - 0 + 1 (23) - 1 (24) = 6
+  assert.equal(sem2.presenteismo.diasTrabalhados, 6); // 23 + 25,27,28,29,30
+  assert.equal(sem2.totalDiarias, 6 * 120);
+  assert.equal(sem2.totalPresenteismo, 6 * 10);
+  assert.equal(sem2.totalComissoes, 35); // 15 (dia 23) + 20 (dia 28)
+  assert.equal(sem2.totalGeral, 815);
+
+  const per2 = calcularResumoPeriodo(
+    { modo: 'folha', inicio: '2026-12-24', fim: '2026-12-30', dataFechamento: '2026-12-31' },
+    allExps,
+    allCams,
+    cfg,
+    '2026-12-31',
+    excecoes
+  );
+  assert.equal(per2.totalGeral, 815);
+  assert.equal(per2.totalCaminhoes, 2);
+
+  // Soma das duas folhas == 11 diárias + 11 presenteísmos + R$ 45 comissões = R$ 1.475,00 (zero centavos perdidos!)
+  assert.equal(per1.totalGeral + per2.totalGeral, 11 * 120 + 11 * 10 + 45);
+
+  // Exportação bate centavo por centavo com per1 e per2
+  const diasExp2 = montarDiasExportacao('2026-12-24', '2026-12-30', allExps, allCams, cfg, '2026-12-31', excecoes, 'folha');
+  assert.equal(diasExp2.length, 8);
+  assert.equal(diasExp2[0].data, '2026-12-23');
+  assert.equal(diasExp2[0].transferidoDaFolhaAnterior, true);
+  assert.equal(diasExp2.reduce((s, d) => s + d.totalDia, 0), per2.totalGeral);
+});
+
+test('excecaoAplicaAoUsuario filtra corretamente por escopo turno vs todos', () => {
+  const turnoNoite = { horarioInicioExpediente: '22:00', horarioFimExpediente: '06:00' };
+  const turnoDia = { horarioInicioExpediente: '07:00', horarioFimExpediente: '15:00' };
+
+  const exTodos: ExcecaoCalendarioDTO = {
+    _id: '1',
+    data: '2026-12-24',
+    tipo: 'sem_operacao',
+    escopoTipo: 'todos',
+    horarioInicio: '',
+    horarioFim: '',
+    cor: 'violet',
+    motivo: '',
+    ativo: true,
+  };
+  const exNoite: ExcecaoCalendarioDTO = {
+    _id: '2',
+    data: '2026-12-23',
+    tipo: 'adiar_pagamento',
+    escopoTipo: 'turno',
+    horarioInicio: '22:00',
+    horarioFim: '06:00',
+    cor: 'amber',
+    motivo: '',
+    ativo: true,
+  };
+  const exPausada: ExcecaoCalendarioDTO = { ...exTodos, _id: '3', ativo: false };
+
+  assert.equal(excecaoAplicaAoUsuario(exTodos, turnoNoite), true);
+  assert.equal(excecaoAplicaAoUsuario(exTodos, turnoDia), true);
+  assert.equal(excecaoAplicaAoUsuario(exNoite, turnoNoite), true);
+  assert.equal(excecaoAplicaAoUsuario(exNoite, turnoDia), false);
+  assert.equal(excecaoAplicaAoUsuario(exPausada, turnoNoite), false);
 });

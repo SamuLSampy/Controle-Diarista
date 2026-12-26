@@ -1,5 +1,6 @@
 import { Award, Clock, PowerOff, XCircle } from 'lucide-react';
 import type { WeekPresenteismoDTO } from '../../shared/types';
+import { DAY_HIGHLIGHT_STYLES } from '../lib/buttonStyles';
 import { formatBRL, formatDayMonthBR } from '../lib/format';
 
 interface PresenteismoBannerProps {
@@ -21,7 +22,13 @@ export function PresenteismoBanner({
     metaEfetiva,
     diasTrabalhados,
     diasDesativados,
+    datasTransferidasEntrada,
+    datasAdiadasSaida,
   } = presenteismo;
+
+  const firstDisplayDate = dias[0]?.data ?? presenteismo.semanaInicio;
+  const lastDisplayDate =
+    dias[dias.length - 1]?.data ?? presenteismo.semanaFimOperacional;
 
   const theme =
     status === 'ativo'
@@ -64,8 +71,8 @@ export function PresenteismoBanner({
               {mensagem}
             </p>
             <p className="mt-0.5 text-xs text-[#777777]">
-              Semana {formatDayMonthBR(presenteismo.semanaInicio)} a{' '}
-              {formatDayMonthBR(presenteismo.semanaFimOperacional)} • Meta{' '}
+              Semana {formatDayMonthBR(firstDisplayDate)} a{' '}
+              {formatDayMonthBR(lastDisplayDate)} • Meta{' '}
               {metaEfetiva} {metaEfetiva === 1 ? 'dia' : 'dias'}
               {diasDesativados > 0 ? ` (${diasDesativados} off)` : ''} •{' '}
               {formatBRL(valorDiarioConfig)}/dia
@@ -90,50 +97,96 @@ export function PresenteismoBanner({
       </div>
 
       {!compact && (
-        <div className="mt-3 grid grid-cols-7 gap-1">
-          {dias.map((d) => {
-            const dotStyle =
-              d.status === 'trabalhado'
-                ? status === 'perdido'
-                  ? 'border-[#262626] bg-[#111111] text-[#888888]'
-                  : 'border-emerald-500/40 bg-black text-emerald-400'
-                : d.status === 'falta'
-                  ? 'border-rose-500/40 bg-black text-rose-400'
-                  : d.status === 'folga'
-                    ? 'border-violet-500/40 bg-black text-violet-400'
-                    : d.ehFolgaFixa
-                      ? 'border-dashed border-[#2A2A2A] bg-[#050505] text-[#666666]'
-                      : 'border-[#1F1F1F] bg-black text-[#555555]';
+        <>
+          <div
+            className="mt-3 grid gap-1"
+            style={{
+              gridTemplateColumns: `repeat(${Math.min(dias.length, 9)}, minmax(0, 1fr))`,
+            }}
+          >
+            {dias.map((d) => {
+              const highlight =
+                d.corDestaque && d.corDestaque in DAY_HIGHLIGHT_STYLES
+                  ? DAY_HIGHLIGHT_STYLES[d.corDestaque]
+                  : null;
 
-            const labelValue =
-              d.status === 'trabalhado'
-                ? 'OK'
-                : d.status === 'falta'
-                  ? 'F'
-                  : d.status === 'folga'
-                    ? 'OFF'
-                    : d.ehFolgaFixa
-                      ? 'FOLGA'
-                      : '—';
+              const dotStyle = highlight
+                ? highlight.tile
+                : d.status === 'trabalhado'
+                  ? status === 'perdido'
+                    ? 'border-[#262626] bg-[#111111] text-[#888888]'
+                    : 'border-emerald-500/40 bg-black text-emerald-400'
+                  : d.status === 'falta'
+                    ? 'border-rose-500/40 bg-black text-rose-400'
+                    : d.status === 'folga'
+                      ? 'border-violet-500/40 bg-black text-violet-400'
+                      : d.ehFolgaFixa
+                        ? 'border-dashed border-[#2A2A2A] bg-[#050505] text-[#666666]'
+                        : 'border-[#1F1F1F] bg-black text-[#555555]';
 
-            return (
-              <div
-                key={d.data}
-                className={`flex flex-col items-center rounded-lg border py-1.5 text-center ${dotStyle}`}
-              >
-                <span className="text-[10px] font-semibold uppercase">
-                  {d.diaSemanaLabel}
+              const labelValue = d.adiadoParaProximaFolha
+                ? 'PRÓX'
+                : d.status === 'trabalhado'
+                  ? 'OK'
+                  : d.status === 'falta'
+                    ? 'F'
+                    : d.status === 'folga'
+                      ? 'OFF'
+                      : d.ehFolgaFixa
+                        ? 'FOLGA'
+                        : '—';
+
+              const isCompactRow = dias.length >= 8;
+
+              return (
+                <div
+                  key={d.data}
+                  title={d.excecaoMotivo || undefined}
+                  className={`flex flex-col items-center rounded-lg border py-1.5 text-center ${dotStyle}`}
+                >
+                  <span
+                    className={`font-semibold uppercase ${
+                      isCompactRow ? 'text-[9px]' : 'text-[10px]'
+                    }`}
+                  >
+                    {d.diaSemanaLabel}
+                  </span>
+                  <span
+                    className={`text-[#777777] tabular-nums leading-tight ${
+                      isCompactRow ? 'text-[9px]' : 'text-[10px]'
+                    }`}
+                  >
+                    {d.data.slice(8, 10)}
+                  </span>
+                  <span
+                    className={`mt-0.5 font-bold ${
+                      isCompactRow ? 'text-[9px]' : 'text-[10px]'
+                    }`}
+                  >
+                    {labelValue}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          {(datasTransferidasEntrada?.length || datasAdiadasSaida?.length) && (
+            <div className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[#888888]">
+              {datasTransferidasEntrada && datasTransferidasEntrada.length > 0 && (
+                <span>
+                  {datasTransferidasEntrada.map(formatDayMonthBR).join(', ')}{' '}
+                  incluso nesta folha (transferido da anterior)
                 </span>
-                <span className="text-[10px] text-[#777777] tabular-nums leading-tight">
-                  {d.data.slice(8, 10)}
+              )}
+              {datasAdiadasSaida && datasAdiadasSaida.length > 0 && (
+                <span>
+                  {datasAdiadasSaida.map(formatDayMonthBR).join(', ')}{' '}
+                  transferido para a próxima folha
                 </span>
-                <span className="mt-0.5 text-[10px] font-bold">
-                  {labelValue}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

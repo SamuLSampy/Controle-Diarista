@@ -6,6 +6,7 @@ import {
   getOperationalWeekStart,
   getShortWeekdayLabelForDate,
   isPayrollClosingDateByConfig,
+  shiftActivePayrollCycle,
 } from './dates.js';
 import type {
   BotaoComissaoDTO,
@@ -13,6 +14,7 @@ import type {
   ConfiguracaoDTO,
   DetalheComissaoValorDTO,
   DiaSemanaInfo,
+  ExcecaoCalendarioDTO,
   ExpedienteDTO,
   ExportacaoDiaDTO,
   ModoPeriodo,
@@ -113,19 +115,95 @@ export function agruparComissoesPorValor(
     }));
 }
 
+export function excecaoAplicaAoUsuario(
+  ex: ExcecaoCalendarioDTO,
+  config: Pick<ConfiguracaoDTO, 'horarioInicioExpediente' | 'horarioFimExpediente'>
+): boolean {
+  if (!ex.ativo) return false;
+  if (ex.escopoTipo === 'todos') return true;
+  return (
+    ex.horarioInicio === config.horarioInicioExpediente &&
+    ex.horarioFim === config.horarioFimExpediente
+  );
+}
+
+export function filtrarExcecoesDoUsuario(
+  excecoes: ExcecaoCalendarioDTO[] = [],
+  config: Pick<ConfiguracaoDTO, 'horarioInicioExpediente' | 'horarioFimExpediente'>
+): ExcecaoCalendarioDTO[] {
+  if (!excecoes || excecoes.length === 0) return [];
+  return excecoes.filter((ex) => excecaoAplicaAoUsuario(ex, config));
+}
+
+export function getDatasTransferidasParaSemana(
+  weekStart: string,
+  config: Pick<
+    ConfiguracaoDTO,
+    | 'tipoFechamentoFolha'
+    | 'diaSemanaFechamento'
+    | 'horarioInicioExpediente'
+    | 'horarioFimExpediente'
+  >,
+  excecoes: ExcecaoCalendarioDTO[] = []
+): ExcecaoCalendarioDTO[] {
+  const aplicaveis = filtrarExcecoesDoUsuario(excecoes, config);
+  const byDate = new Map<string, ExcecaoCalendarioDTO>();
+  for (const ex of aplicaveis) {
+    if (ex.tipo !== 'adiar_pagamento') continue;
+    const targetWeekStart = addDays(getOperationalWeekStart(ex.data, config), 7);
+    if (targetWeekStart === weekStart) {
+      byDate.set(ex.data, ex);
+    }
+  }
+  return Array.from(byDate.values()).sort((a, b) => a.data.localeCompare(b.data));
+}
+
+export function getDatasTransferidasParaPeriodoFolha(
+  inicio: string,
+  fim: string,
+  config: Pick<
+    ConfiguracaoDTO,
+    | 'tipoFechamentoFolha'
+    | 'diaFechamentoFolha'
+    | 'diaSemanaFechamento'
+    | 'horarioInicioExpediente'
+    | 'horarioFimExpediente'
+  >,
+  excecoes: ExcecaoCalendarioDTO[] = []
+): ExcecaoCalendarioDTO[] {
+  const aplicaveis = filtrarExcecoesDoUsuario(excecoes, config);
+  const byDate = new Map<string, ExcecaoCalendarioDTO>();
+  for (const ex of aplicaveis) {
+    if (ex.tipo !== 'adiar_pagamento') continue;
+    const nextCycle = shiftActivePayrollCycle(ex.data, config, 1);
+    if (nextCycle.inicio === inicio && nextCycle.fim === fim) {
+      byDate.set(ex.data, ex);
+    }
+  }
+  return Array.from(byDate.values()).sort((a, b) => a.data.localeCompare(b.data));
+}
+
 /**
  * Avalia a regra de presenteísmo semanal ao longo da janela de 7 dias iniciada em `weekStart`
  * (ex.: Seg–Dom no modo mensal, ou Qui–Qua quando o fechamento semanal é Quarta-feira),
- * respeitando os dias de folga semanal configurados (`diasFolgaSemana`).
+ * respeitando os dias de folga semanal configurados (`diasFolgaSemana`) e exceções globais/do turno.
  */
 export function avaliarPresenteismoSemana(
   weekStart: string,
   expedientesDaSemana: Pick<ExpedienteDTO, 'data' | 'status'>[],
   config: Pick<
     ConfiguracaoDTO,
-    'presenteismoAtivo' | 'valorPresenteismo' | 'metaDiasSemana' | 'diasFolgaSemana'
+    | 'presenteismoAtivo'
+    | 'valorPresenteismo'
+    | 'metaDiasSemana'
+    | 'diasFolgaSemana'
+    | 'tipoFechamentoFolha'
+    | 'diaSemanaFechamento'
+    | 'horarioInicioExpediente'
+    | 'horarioFimExpediente'
   >,
-  todayStr: string
+  todayStr: string,
+  excecoes: ExcecaoCalendarioDTO[] = []
 ): WeekPresenteismoDTO {
   const allDates = getFullWeekDates(weekStart); // [D+0 .. D+6]
   const weekEnd = allDates[6];
@@ -134,11 +212,28 @@ export function avaliarPresenteismoSemana(
     (config.diasFolgaSemana ?? [7]).filter((d) => d >= 1 && d <= 7)
   );
 
-  // Último dia útil da janela de 7 dias para definir se a semana já fechou
+  const aplicaveis = filtrarExcecoesDoUsuario(excecoes, config);
+  const semOpByDate = new Map<string, ExcecaoCalendarioDTO>();
+  const adiarByDate = new Map<string, ExcecaoCalendarioDTO>();
+  for (const ex of aplicaveis) {
+    if (ex.tipo === 'sem_operacao') semOpByDate.set(ex.data, ex);
+    else if (ex.tipo === 'adiar_pagamento') adiarByDate.set(ex.data, ex);
+  }
+
+  const incomingDeferred = getDatasTransferidasParaSemana(
+    weekStart,
+    config,
+    aplicaveis
+  );
+  const outgoingDeferredDates = allDates.filter((d) => adiarByDate.has(d));
+  const outgoingDeferredSet = new Set(outgoingDeferredDates);
+
+  // Último dia útil da janela efetiva para definir se a semana já fechou
   let ultimoDiaUtil = weekEnd;
   for (let i = allDates.length - 1; i >= 0; i -= 1) {
-    if (!folgasFixas.has(getDayOfWeekISO(allDates[i]))) {
-      ultimoDiaUtil = allDates[i];
+    const d = allDates[i];
+    if (!folgasFixas.has(getDayOfWeekISO(d)) && !outgoingDeferredSet.has(d)) {
+      ultimoDiaUtil = d;
       break;
     }
   }
@@ -152,22 +247,82 @@ export function avaliarPresenteismoSemana(
   let diasFalta = 0;
   let diasTrabalhados = 0;
   let diasDesativados = 0;
+  let incomingWorkDays = 0;
+  let outgoingWorkDays = 0;
 
-  const dias: DiaSemanaInfo[] = allDates.map((d) => {
-    const st = byDate.get(d) ?? null;
+  const dias: DiaSemanaInfo[] = [];
+
+  // 1. Dias transferidos da folha anterior (aparecem ANTES do início da semana, ex.: QUA 23 antes de QUI 24)
+  for (const ex of incomingDeferred) {
+    const d = ex.data;
+    const manualSt = byDate.get(d) ?? null;
+    const semOpEx = semOpByDate.get(d);
     const ehFolgaFixa = folgasFixas.has(getDayOfWeekISO(d));
+    const st: StatusExpediente | null =
+      manualSt !== null ? manualSt : semOpEx ? 'folga' : null;
+    const origemExcecao = manualSt === null && Boolean(semOpEx);
+
+    if (!ehFolgaFixa) incomingWorkDays += 1;
+    if (st === 'falta') diasFalta += 1;
+    else if (st === 'trabalhado') diasTrabalhados += 1;
+    else if (st === 'folga' && !ehFolgaFixa) diasDesativados += 1;
+
+    dias.push({
+      data: d,
+      diaSemanaLabel: getShortWeekdayLabelForDate(d),
+      status: st,
+      ehFolgaFixa,
+      transferidoDaFolhaAnterior: true,
+      corDestaque: ex.cor,
+      origemExcecao,
+      excecaoMotivo: ex.motivo || semOpEx?.motivo || '',
+    });
+  }
+
+  // 2. Dias regulares da semana
+  for (const d of allDates) {
+    const ehFolgaFixa = folgasFixas.has(getDayOfWeekISO(d));
+    const manualSt = byDate.get(d) ?? null;
+    const semOpEx = semOpByDate.get(d);
+    const adiarEx = adiarByDate.get(d);
+
+    if (outgoingDeferredSet.has(d) && adiarEx) {
+      if (!ehFolgaFixa) outgoingWorkDays += 1;
+      dias.push({
+        data: d,
+        diaSemanaLabel: getShortWeekdayLabelForDate(d),
+        status: manualSt,
+        ehFolgaFixa,
+        adiadoParaProximaFolha: true,
+        corDestaque: adiarEx.cor,
+        origemExcecao: false,
+        excecaoMotivo: adiarEx.motivo || '',
+      });
+      continue;
+    }
+
+    const st: StatusExpediente | null =
+      manualSt !== null ? manualSt : semOpEx ? 'folga' : null;
+    const origemExcecao = manualSt === null && Boolean(semOpEx);
 
     if (st === 'falta') diasFalta += 1;
     else if (st === 'trabalhado') diasTrabalhados += 1;
     else if (st === 'folga' && !ehFolgaFixa) diasDesativados += 1;
 
-    return {
+    dias.push({
       data: d,
       diaSemanaLabel: getShortWeekdayLabelForDate(d),
       status: st,
       ehFolgaFixa,
-    };
-  });
+      ...(origemExcecao && semOpEx
+        ? {
+            corDestaque: semOpEx.cor,
+            origemExcecao: true,
+            excecaoMotivo: semOpEx.motivo || '',
+          }
+        : {}),
+    });
+  }
 
   const diasUteisFixos = Math.max(0, 7 - folgasFixas.size);
   const metaBase =
@@ -177,7 +332,18 @@ export function avaliarPresenteismoSemana(
           diasUteisFixos,
           Math.max(1, Math.min(7, Math.trunc(config.metaDiasSemana || diasUteisFixos)))
         );
-  const metaEfetiva = Math.max(0, metaBase - diasDesativados);
+  const metaEfetiva = Math.max(
+    0,
+    metaBase - outgoingWorkDays + incomingWorkDays - diasDesativados
+  );
+
+  const extraTransferencia: Partial<WeekPresenteismoDTO> = {};
+  if (incomingDeferred.length > 0) {
+    extraTransferencia.datasTransferidasEntrada = incomingDeferred.map((e) => e.data);
+  }
+  if (outgoingDeferredDates.length > 0) {
+    extraTransferencia.datasAdiadasSaida = outgoingDeferredDates;
+  }
 
   if (config.presenteismoAtivo === false) {
     return {
@@ -196,6 +362,7 @@ export function avaliarPresenteismoSemana(
       confirmado: false,
       mensagem: 'Presenteísmo desativado nas configurações',
       dias,
+      ...extraTransferencia,
     };
   }
 
@@ -216,6 +383,7 @@ export function avaliarPresenteismoSemana(
       confirmado: false,
       mensagem: 'Perdido por falta nesta semana (zerado em todos os dias)',
       dias,
+      ...extraTransferencia,
     };
   }
 
@@ -236,6 +404,7 @@ export function avaliarPresenteismoSemana(
       confirmado: false,
       mensagem: 'Semana sem dias ativos (folga/feriado)',
       dias,
+      ...extraTransferencia,
     };
   }
 
@@ -262,6 +431,7 @@ export function avaliarPresenteismoSemana(
       confirmado: true,
       mensagem: `Presenteísmo da semana: Ativo (${diasTrabalhados}/${metaEfetiva} dias${extraFolga})`,
       dias,
+      ...extraTransferencia,
     };
   }
 
@@ -282,6 +452,7 @@ export function avaliarPresenteismoSemana(
       confirmado: false,
       mensagem: `Não atingiu a meta (${diasTrabalhados}/${metaEfetiva} dias)`,
       dias,
+      ...extraTransferencia,
     };
   }
 
@@ -306,6 +477,7 @@ export function avaliarPresenteismoSemana(
     confirmado: false,
     mensagem: `Em andamento (${diasTrabalhados}/${metaEfetiva} dias${extraFolga})`,
     dias,
+    ...extraTransferencia,
   };
 }
 
@@ -346,26 +518,35 @@ export function calcularResumoSemana(
   expedientesDaSemana: ExpedienteDTO[],
   caminhoesDaSemana: CaminhaoDTO[],
   config: ConfiguracaoDTO,
-  todayStr: string
+  todayStr: string,
+  excecoes: ExcecaoCalendarioDTO[] = []
 ): ResumoSemanaDTO {
   const presenteismo = avaliarPresenteismoSemana(
     weekStart,
     expedientesDaSemana,
     config,
-    todayStr
+    todayStr,
+    excecoes
+  );
+
+  const paidDates = new Set(
+    presenteismo.dias
+      .filter((d) => !d.adiadoParaProximaFolha)
+      .map((d) => d.data)
   );
 
   let totalDiarias = 0;
   let totalPresenteismo = 0;
   for (const exp of expedientesDaSemana) {
-    if (exp.status === 'trabalhado') {
+    if (exp.status === 'trabalhado' && paidDates.has(exp.data)) {
       totalDiarias += Number(exp.diariaBase);
       totalPresenteismo += presenteismo.valorPorDia;
     }
   }
 
+  const caminhoesPagos = caminhoesDaSemana.filter((c) => paidDates.has(c.data));
   let totalComissoes = 0;
-  for (const c of caminhoesDaSemana) {
+  for (const c of caminhoesPagos) {
     totalComissoes += Number(c.valorComissao) || 0;
   }
 
@@ -376,8 +557,8 @@ export function calcularResumoSemana(
     totalDiarias,
     totalComissoes,
     totalPresenteismo,
-    totalCaminhoes: caminhoesDaSemana.length,
-    detalhePorValor: agruparComissoesPorValor(caminhoesDaSemana),
+    totalCaminhoes: caminhoesPagos.length,
+    detalhePorValor: agruparComissoesPorValor(caminhoesPagos),
     totalGeral: totalDiarias + totalComissoes + totalPresenteismo,
   };
 }
@@ -393,12 +574,49 @@ export function calcularResumoPeriodo(
   allExpedientesCoveringFullWeeks: ExpedienteDTO[],
   caminhoesNoPeriodo: CaminhaoDTO[],
   config: ConfiguracaoDTO,
-  todayStr: string
+  todayStr: string,
+  excecoes: ExcecaoCalendarioDTO[] = []
 ): ResumoPeriodoDTO {
   const { modo, inicio, fim, dataFechamento } = params;
+  const aplicaveis = filtrarExcecoesDoUsuario(excecoes, config);
+  const semOpSet = new Set(
+    aplicaveis.filter((e) => e.tipo === 'sem_operacao').map((e) => e.data)
+  );
+  const adiarSet = new Set(
+    aplicaveis.filter((e) => e.tipo === 'adiar_pagamento').map((e) => e.data)
+  );
+  const folgasFixas = new Set(
+    (config.diasFolgaSemana ?? [7]).filter((d) => d >= 1 && d <= 7)
+  );
 
+  const incoming =
+    modo === 'folha'
+      ? getDatasTransferidasParaPeriodoFolha(inicio, fim, config, aplicaveis)
+      : [];
+  const incomingDates = incoming.map((e) => e.data);
+  const incomingSet = new Set(incomingDates);
+
+  const outgoingSet = new Set<string>();
+  const paidDatesList: string[] = [...incomingDates];
+  {
+    let cursor = inicio;
+    let guard = 0;
+    while (cursor <= fim && guard < 62) {
+      guard += 1;
+      if (modo === 'folha' && adiarSet.has(cursor)) {
+        outgoingSet.add(cursor);
+      } else {
+        paidDatesList.push(cursor);
+      }
+      cursor = addDays(cursor, 1);
+    }
+  }
+  const paidDatesSet = new Set(paidDatesList);
+
+  const expByDate = new Map<string, ExpedienteDTO>();
   const byWeek = new Map<string, ExpedienteDTO[]>();
   for (const exp of allExpedientesCoveringFullWeeks) {
+    expByDate.set(exp.data, exp);
     const wk = getOperationalWeekStart(exp.data, config);
     const list = byWeek.get(wk);
     if (list) list.push(exp);
@@ -406,9 +624,23 @@ export function calcularResumoPeriodo(
   }
 
   const weekEvals = new Map<string, WeekPresenteismoDTO>();
-  for (const [wk, list] of byWeek.entries()) {
-    weekEvals.set(wk, avaliarPresenteismoSemana(wk, list, config, todayStr));
-  }
+  const getWeekEval = (wk: string): WeekPresenteismoDTO => {
+    let cached = weekEvals.get(wk);
+    if (!cached) {
+      const list = [...(byWeek.get(wk) ?? [])];
+      const existingDates = new Set(list.map((e) => e.data));
+      for (const ex of getDatasTransferidasParaSemana(wk, config, aplicaveis)) {
+        const expInc = expByDate.get(ex.data);
+        if (expInc && !existingDates.has(expInc.data)) {
+          list.push(expInc);
+          existingDates.add(expInc.data);
+        }
+      }
+      cached = avaliarPresenteismoSemana(wk, list, config, todayStr, aplicaveis);
+      weekEvals.set(wk, cached);
+    }
+    return cached;
+  };
 
   let diasTrabalhados = 0;
   let diasFalta = 0;
@@ -418,36 +650,46 @@ export function calcularResumoPeriodo(
   let totalPresenteismoConfirmado = 0;
   let totalPresenteismoEmAndamento = 0;
 
-  for (const exp of allExpedientesCoveringFullWeeks) {
-    if (exp.data < inicio || exp.data > fim) continue;
-
-    if (exp.status === 'falta') {
-      diasFalta += 1;
-      continue;
-    }
-
-    if (exp.status === 'folga') {
-      diasDesativados += 1;
-      continue;
-    }
-
-    if (exp.status === 'trabalhado') {
-      diasTrabalhados += 1;
-      totalDiarias += Number(exp.diariaBase);
-      const wk = getOperationalWeekStart(exp.data, config);
-      const weekEval = weekEvals.get(wk);
-      const bonusDia = weekEval ? weekEval.valorPorDia : 0;
-      totalPresenteismo += bonusDia;
-      if (weekEval?.confirmado) {
-        totalPresenteismoConfirmado += bonusDia;
-      } else if (bonusDia > 0) {
-        totalPresenteismoEmAndamento += bonusDia;
+  for (const d of paidDatesList) {
+    const exp = expByDate.get(d);
+    if (exp) {
+      if (exp.status === 'falta') {
+        diasFalta += 1;
+        continue;
       }
+      if (exp.status === 'folga') {
+        diasDesativados += 1;
+        continue;
+      }
+      if (exp.status === 'trabalhado') {
+        diasTrabalhados += 1;
+        totalDiarias += Number(exp.diariaBase);
+        const evalWk =
+          modo === 'folha' && incomingSet.has(d)
+            ? addDays(getOperationalWeekStart(d, config), 7)
+            : getOperationalWeekStart(d, config);
+        const weekEval = getWeekEval(evalWk);
+        const bonusDia = weekEval.valorPorDia;
+        totalPresenteismo += bonusDia;
+        if (weekEval.confirmado) {
+          totalPresenteismoConfirmado += bonusDia;
+        } else if (bonusDia > 0) {
+          totalPresenteismoEmAndamento += bonusDia;
+        }
+      }
+      continue;
+    }
+
+    if (semOpSet.has(d) && !folgasFixas.has(getDayOfWeekISO(d))) {
+      diasDesativados += 1;
     }
   }
 
+  const caminhoesPagos = caminhoesNoPeriodo.filter((c) =>
+    paidDatesSet.has(c.data) && !outgoingSet.has(c.data)
+  );
   let totalComissoes = 0;
-  for (const c of caminhoesNoPeriodo) {
+  for (const c of caminhoesPagos) {
     totalComissoes += Number(c.valorComissao) || 0;
   }
 
@@ -465,8 +707,8 @@ export function calcularResumoPeriodo(
     totalPresenteismoConfirmado,
     totalPresenteismoEmAndamento,
     totalComissoes,
-    totalCaminhoes: caminhoesNoPeriodo.length,
-    detalhePorValor: agruparComissoesPorValor(caminhoesNoPeriodo),
+    totalCaminhoes: caminhoesPagos.length,
+    detalhePorValor: agruparComissoesPorValor(caminhoesPagos),
     totalGeral: totalDiarias + totalPresenteismo + totalComissoes,
   };
 }
@@ -481,8 +723,23 @@ export function montarDiasExportacao(
   allExpedientesCoveringFullWeeks: ExpedienteDTO[],
   caminhoesNoPeriodo: CaminhaoDTO[],
   config: ConfiguracaoDTO,
-  todayStr: string
+  todayStr: string,
+  excecoes: ExcecaoCalendarioDTO[] = [],
+  modo: ModoPeriodo = 'folha'
 ): ExportacaoDiaDTO[] {
+  const aplicaveis = filtrarExcecoesDoUsuario(excecoes, config);
+  const semOpByDate = new Map<string, ExcecaoCalendarioDTO>();
+  const adiarByDate = new Map<string, ExcecaoCalendarioDTO>();
+  for (const ex of aplicaveis) {
+    if (ex.tipo === 'sem_operacao') semOpByDate.set(ex.data, ex);
+    else if (ex.tipo === 'adiar_pagamento') adiarByDate.set(ex.data, ex);
+  }
+
+  const incoming =
+    modo === 'folha'
+      ? getDatasTransferidasParaPeriodoFolha(inicio, fim, config, aplicaveis)
+      : [];
+
   const expByDate = new Map<string, ExpedienteDTO>();
   const byWeek = new Map<string, ExpedienteDTO[]>();
 
@@ -498,12 +755,16 @@ export function montarDiasExportacao(
   const getWeekEval = (wk: string): WeekPresenteismoDTO => {
     let cached = weekEvals.get(wk);
     if (!cached) {
-      cached = avaliarPresenteismoSemana(
-        wk,
-        byWeek.get(wk) ?? [],
-        config,
-        todayStr
-      );
+      const list = [...(byWeek.get(wk) ?? [])];
+      const existingDates = new Set(list.map((e) => e.data));
+      for (const ex of getDatasTransferidasParaSemana(wk, config, aplicaveis)) {
+        const expInc = expByDate.get(ex.data);
+        if (expInc && !existingDates.has(expInc.data)) {
+          list.push(expInc);
+          existingDates.add(expInc.data);
+        }
+      }
+      cached = avaliarPresenteismoSemana(wk, list, config, todayStr, aplicaveis);
       weekEvals.set(wk, cached);
     }
     return cached;
@@ -522,22 +783,84 @@ export function montarDiasExportacao(
   );
 
   const dias: ExportacaoDiaDTO[] = [];
+
+  // 1. Dias transferidos da folha anterior (aparecem no início da folha)
+  for (const ex of incoming) {
+    const d = ex.data;
+    const exp = expByDate.get(d) ?? null;
+    const semOpEx = semOpByDate.get(d);
+    const targetWk = addDays(getOperationalWeekStart(d, config), 7);
+    const weekEval = getWeekEval(targetWk);
+    const camStat = camStatsByDate.get(d) ?? { count: 0, total: 0 };
+    const statusEfetivo: StatusExpediente | null =
+      exp?.status ?? (semOpEx ? 'folga' : null);
+    const diariaBase =
+      statusEfetivo === 'trabalhado' ? Number(exp?.diariaBase ?? 0) : 0;
+    const presenteismoDia =
+      statusEfetivo === 'trabalhado' ? weekEval.valorPorDia : 0;
+
+    dias.push({
+      data: d,
+      diaSemanaLabel: getShortWeekdayLabelForDate(d),
+      status: statusEfetivo,
+      ehFolgaFixa: folgasFixas.has(getDayOfWeekISO(d)),
+      ehFechamentoFolha: isPayrollClosingDateByConfig(d, config),
+      diariaBase,
+      presenteismoDia,
+      statusPresenteismoSemana: weekEval.status,
+      quantidadeCaminhoes: camStat.count,
+      totalComissoes: camStat.total,
+      totalDia: diariaBase + presenteismoDia + camStat.total,
+      observacoes: exp?.observacoes ?? ex.motivo ?? '',
+      transferidoDaFolhaAnterior: true,
+      excecaoMotivo: ex.motivo || semOpEx?.motivo || '',
+    });
+  }
+
+  // 2. Dias do período principal
   let cursor = inicio;
   let guard = 0;
 
   while (cursor <= fim && guard < 62) {
     guard += 1;
     const exp = expByDate.get(cursor) ?? null;
+    const semOpEx = semOpByDate.get(cursor);
+    const adiarEx = modo === 'folha' ? adiarByDate.get(cursor) : undefined;
     const weekEval = getWeekEval(getOperationalWeekStart(cursor, config));
     const camStat = camStatsByDate.get(cursor) ?? { count: 0, total: 0 };
-    const diariaBase = exp?.status === 'trabalhado' ? Number(exp.diariaBase) : 0;
+    const statusEfetivo: StatusExpediente | null =
+      exp?.status ?? (semOpEx ? 'folga' : null);
+
+    if (adiarEx) {
+      dias.push({
+        data: cursor,
+        diaSemanaLabel: getShortWeekdayLabelForDate(cursor),
+        status: statusEfetivo,
+        ehFolgaFixa: folgasFixas.has(getDayOfWeekISO(cursor)),
+        ehFechamentoFolha: isPayrollClosingDateByConfig(cursor, config),
+        diariaBase: 0,
+        presenteismoDia: 0,
+        statusPresenteismoSemana: weekEval.status,
+        quantidadeCaminhoes: 0,
+        totalComissoes: 0,
+        totalDia: 0,
+        observacoes: exp?.observacoes || adiarEx.motivo || '',
+        adiadoParaProximaFolha: true,
+        excecaoMotivo: adiarEx.motivo || '',
+      });
+      cursor = addDays(cursor, 1);
+      continue;
+    }
+
+    const diariaBase =
+      statusEfetivo === 'trabalhado' ? Number(exp?.diariaBase ?? 0) : 0;
     const presenteismoDia =
-      exp?.status === 'trabalhado' ? weekEval.valorPorDia : 0;
+      statusEfetivo === 'trabalhado' ? weekEval.valorPorDia : 0;
 
     dias.push({
       data: cursor,
       diaSemanaLabel: getShortWeekdayLabelForDate(cursor),
-      status: exp?.status ?? null,
+      status: statusEfetivo,
       ehFolgaFixa: folgasFixas.has(getDayOfWeekISO(cursor)),
       ehFechamentoFolha: isPayrollClosingDateByConfig(cursor, config),
       diariaBase,
@@ -546,7 +869,10 @@ export function montarDiasExportacao(
       quantidadeCaminhoes: camStat.count,
       totalComissoes: camStat.total,
       totalDia: diariaBase + presenteismoDia + camStat.total,
-      observacoes: exp?.observacoes ?? '',
+      observacoes: exp?.observacoes || (semOpEx && !exp ? semOpEx.motivo : ''),
+      ...(semOpEx && !exp && semOpEx.motivo
+        ? { excecaoMotivo: semOpEx.motivo }
+        : {}),
     });
 
     cursor = addDays(cursor, 1);

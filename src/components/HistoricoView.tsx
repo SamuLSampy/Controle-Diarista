@@ -36,7 +36,7 @@ import type {
   StatusExpediente,
 } from '../../shared/types';
 import { api, prefetchCalendario } from '../lib/api';
-import { getButtonColorStyle } from '../lib/buttonStyles';
+import { getButtonColorStyle, DAY_HIGHLIGHT_STYLES } from '../lib/buttonStyles';
 import {
   getCachedCalendario,
   getCachedExpediente,
@@ -503,9 +503,16 @@ export function HistoricoView({
 
           {activeCalendar.dias.map((dia) => {
             const isSelected = dia.data === selectedDate;
+            const highlight =
+              dia.corDestaque &&
+              dia.corDestaque in DAY_HIGHLIGHT_STYLES &&
+              !(dia.excecaoTipo === 'sem_operacao' && dia.status === 'trabalhado')
+                ? DAY_HIGHLIGHT_STYLES[dia.corDestaque]
+                : null;
 
-            const statusClasses =
-              dia.status === 'trabalhado'
+            const statusClasses = highlight
+              ? highlight.calendarCell
+              : dia.status === 'trabalhado'
                 ? 'border-emerald-500/35 bg-black text-white'
                 : dia.status === 'falta'
                   ? 'border-rose-500/40 bg-[#100608] text-rose-200'
@@ -543,7 +550,15 @@ export function HistoricoView({
                 </div>
 
                 <div className="w-full text-center leading-none">
-                  {dia.quantidadeCaminhoes > 0 ? (
+                  {dia.excecaoTipo === 'adiar_pagamento' ? (
+                    <span
+                      className={`text-[10px] font-bold ${
+                        highlight ? highlight.text : 'text-amber-400'
+                      }`}
+                    >
+                      PRÓX
+                    </span>
+                  ) : dia.quantidadeCaminhoes > 0 ? (
                     <span className="block truncate text-[10px] font-bold text-sky-400 tabular-nums">
                       {dia.quantidadeCaminhoes}c • R${dia.totalComissoes}
                     </span>
@@ -552,7 +567,11 @@ export function HistoricoView({
                       FALTA
                     </span>
                   ) : dia.status === 'folga' ? (
-                    <span className="text-[10px] font-bold text-violet-400">
+                    <span
+                      className={`text-[10px] font-bold ${
+                        highlight ? highlight.text : 'text-violet-400'
+                      }`}
+                    >
                       OFF
                     </span>
                   ) : dia.status === 'trabalhado' ? (
@@ -588,12 +607,37 @@ export function HistoricoView({
             </h3>
           </div>
 
-          {dayDetail?.ehFechamentoFolha && (
-            <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300">
-              <CalendarCheck className="h-3.5 w-3.5" />
-              Fechamento de Folha
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {dayDetail?.resumoDia.adiadoParaProximaFolha && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold ${
+                  dayDetail.resumoDia.excecaoCor
+                    ? DAY_HIGHLIGHT_STYLES[dayDetail.resumoDia.excecaoCor].pill
+                    : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                }`}
+              >
+                Pago na próxima folha
+              </span>
+            )}
+            {dayDetail?.resumoDia.origemExcecao &&
+              dayDetail.resumoDia.excecaoTipo === 'sem_operacao' && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold ${
+                    dayDetail.resumoDia.excecaoCor
+                      ? DAY_HIGHLIGHT_STYLES[dayDetail.resumoDia.excecaoCor].pill
+                      : 'border-violet-500/40 bg-violet-500/10 text-violet-300'
+                  }`}
+                >
+                  Sem Operação (turno)
+                </span>
+              )}
+            {dayDetail?.ehFechamentoFolha && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300">
+                <CalendarCheck className="h-3.5 w-3.5" />
+                Fechamento de Folha
+              </span>
+            )}
+          </div>
         </div>
 
         {loadingDay && !dayDetail ? (

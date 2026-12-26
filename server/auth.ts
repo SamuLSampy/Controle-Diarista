@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { OAuth2Client } from 'google-auth-library';
+import mongoose from 'mongoose';
 import type { UsuarioDTO } from '../shared/types.js';
 import { ensureDatabaseConnected } from './db.js';
 import { UsuarioModel } from './models/Usuario.js';
@@ -166,6 +167,43 @@ function extractBearerToken(req: Request): string | null {
     if (token) return token;
   }
   return null;
+}
+
+export async function isUserAdmin(userId: string): Promise<boolean> {
+  if (!userId || userId === 'local' || isGuestUserId(userId)) {
+    return false;
+  }
+  if (!mongoose.Types.ObjectId.isValid(userId)) {
+    return false;
+  }
+  try {
+    const doc = await UsuarioModel.findById(userId).select('role').lean();
+    return doc?.role === 'admin';
+  } catch {
+    return false;
+  }
+}
+
+export async function requireAdmin(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  if (!req.authUser) {
+    res.status(401).json({ error: 'Autenticação necessária.' });
+    return;
+  }
+  try {
+    await ensureDatabaseConnected();
+    const admin = await isUserAdmin(req.userId);
+    if (!admin) {
+      res.status(403).json({ error: 'Acesso restrito a administradores.' });
+      return;
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
 }
 
 export async function attachUserContext(

@@ -5,8 +5,9 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { attachUserContext } from './auth.js';
+import { attachUserContext, requireAdmin } from './auth.js';
 import { connectDatabase, getDatabaseHealth } from './db.js';
+import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { caminhoesRouter } from './routes/caminhoes.js';
 import { configuracoesRouter } from './routes/configuracoes.js';
@@ -34,6 +35,7 @@ app.get('/api/health', async (_req, res) => {
 });
 
 app.use('/api/auth', authRouter);
+app.use('/api/admin', requireAdmin, adminRouter);
 app.use('/api/configuracoes', configuracoesRouter);
 app.use('/api/expedientes', expedientesRouter);
 app.use('/api/caminhoes', caminhoesRouter);

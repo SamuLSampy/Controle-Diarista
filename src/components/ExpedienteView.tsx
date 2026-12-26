@@ -26,7 +26,7 @@ import type {
   StatusExpediente,
 } from '../../shared/types';
 import { api } from '../lib/api';
-import { getButtonColorStyle } from '../lib/buttonStyles';
+import { DAY_HIGHLIGHT_STYLES, getButtonColorStyle } from '../lib/buttonStyles';
 import {
   formatBRL,
   formatDateShortLabel,
@@ -338,6 +338,40 @@ export function ExpedienteView({
           </div>
         ) : null}
       </section>
+
+      {/* Aviso de regra global/do turno ativa para este dia */}
+      {detalhe.excecoesDia && detalhe.excecoesDia.length > 0 && (
+        <div className="space-y-2">
+          {detalhe.excecoesDia.map((ex) => {
+            const st = DAY_HIGHLIGHT_STYLES[ex.cor] ?? DAY_HIGHLIGHT_STYLES.violet;
+            const isOverridden =
+              ex.tipo === 'sem_operacao' && currentStatus === 'trabalhado';
+            return (
+              <div
+                key={ex._id}
+                className={`rounded-xl border px-3.5 py-2.5 text-xs ${st.pill}`}
+              >
+                <p className="font-bold">
+                  {ex.tipo === 'adiar_pagamento'
+                    ? 'Pagamento transferido para a próxima folha'
+                    : isOverridden
+                      ? 'Sem Operação no turno (seu registro Presente prevalece)'
+                      : 'Sem Operação configurada para o turno'}
+                </p>
+                {ex.motivo && (
+                  <p className="mt-0.5 text-[11px] opacity-85">{ex.motivo}</p>
+                )}
+                {ex.tipo === 'sem_operacao' && !isOverridden && (
+                  <p className="mt-0.5 text-[11px] opacity-80">
+                    Não conta falta nem prejudica o presenteísmo. Se trabalhou
+                    hoje, toque em Presente.
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* 1. Controle de Presença do Dia + Desativar (Feriado/Folga) */}
       <section aria-label="Controle de presença do dia" className="space-y-2">

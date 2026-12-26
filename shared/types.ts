@@ -90,6 +90,11 @@ export interface DiaSemanaInfo {
   diaSemanaLabel: string; // Seg, Ter, ...
   status: StatusExpediente | null;
   ehFolgaFixa: boolean;
+  adiadoParaProximaFolha?: boolean;
+  transferidoDaFolhaAnterior?: boolean;
+  corDestaque?: CorBotao | null;
+  origemExcecao?: boolean;
+  excecaoMotivo?: string;
 }
 
 export interface WeekPresenteismoDTO {
@@ -108,6 +113,8 @@ export interface WeekPresenteismoDTO {
   confirmado: boolean;
   mensagem: string;
   dias: DiaSemanaInfo[];
+  datasTransferidasEntrada?: string[];
+  datasAdiadasSaida?: string[];
 }
 
 export interface TurnoInfoDTO {
@@ -130,6 +137,11 @@ export interface ResumoDiaDTO {
   quantidadeCaminhoes: number;
   detalhePorValor: DetalheComissaoValorDTO[];
   totalEstimado: number;
+  adiadoParaProximaFolha?: boolean;
+  excecaoTipo?: TipoExcecaoCalendario | null;
+  excecaoCor?: CorBotao | null;
+  excecaoMotivo?: string;
+  origemExcecao?: boolean;
 }
 
 export interface ResumoSemanaDTO {
@@ -174,6 +186,7 @@ export interface ExpedienteDetalheResponse {
   caminhoes: CaminhaoDTO[];
   presenteismoSemana: WeekPresenteismoDTO;
   resumoDia: ResumoDiaDTO;
+  excecoesDia?: ExcecaoCalendarioDTO[];
 }
 
 export interface ResumoCompletoResponse {
@@ -197,6 +210,10 @@ export interface CalendarioDiaDTO {
   ehHoje: boolean;
   ehFechamentoFolha: boolean;
   ehFolgaFixa: boolean;
+  corDestaque?: CorBotao | null;
+  excecaoTipo?: TipoExcecaoCalendario | null;
+  excecaoMotivo?: string;
+  origemExcecao?: boolean;
 }
 
 export interface CalendarioMesResponse {
@@ -217,12 +234,34 @@ export interface UsuarioDTO {
   foto: string;
 }
 
+export type UserRole = 'user' | 'admin';
+
+export type TipoExcecaoCalendario = 'sem_operacao' | 'adiar_pagamento';
+
+export type EscopoExcecaoCalendario = 'todos' | 'turno';
+
+export interface ExcecaoCalendarioDTO {
+  _id: string;
+  data: string;
+  tipo: TipoExcecaoCalendario;
+  escopoTipo: EscopoExcecaoCalendario;
+  horarioInicio: string;
+  horarioFim: string;
+  cor: CorBotao;
+  motivo: string;
+  ativo: boolean;
+  criadoPor?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface AuthMeResponse {
   authenticated: boolean;
   googleEnabled: boolean;
   googleClientId: string | null;
   user: UsuarioDTO | null;
   hasLocalData: boolean;
+  isAdmin?: boolean;
   sessionToken?: string;
 }
 
@@ -251,6 +290,9 @@ export interface ExportacaoDiaDTO {
   totalComissoes: number;
   totalDia: number;
   observacoes: string;
+  adiadoParaProximaFolha?: boolean;
+  transferidoDaFolhaAnterior?: boolean;
+  excecaoMotivo?: string;
 }
 
 export interface ExportacaoFolhaResponse {
