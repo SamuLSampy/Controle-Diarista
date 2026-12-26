@@ -225,3 +225,52 @@ authRouter.post('/logout', (_req, res) => {
   clearSessionCookie(res);
   res.json({ ok: true });
 });
+
+authRouter.delete('/dados', async (req, res, next) => {
+  try {
+    const body = req.body ?? {};
+    if (body.confirmar !== true) {
+      res.status(400).json({
+        error: 'Confirmação explícita obrigatória para deletar todos os dados.',
+      });
+      return;
+    }
+
+    const userId = req.userId;
+    if (!userId || userId === 'local') {
+      res.status(400).json({
+        error: 'Não é permitido deletar registros compartilhados legados.',
+      });
+      return;
+    }
+
+    await ensureDatabaseConnected();
+
+    const [camRes, expRes, cfgRes] = await Promise.all([
+      CaminhaoModel.deleteMany({ userId }),
+      ExpedienteModel.deleteMany({ userId }),
+      ConfiguracaoModel.deleteMany({ userId }),
+    ]);
+
+    let usuarioDeleted = 0;
+    if (req.authUser) {
+      const userRes = await UsuarioModel.deleteOne({ _id: userId });
+      usuarioDeleted = userRes.deletedCount ?? 0;
+      clearSessionCookie(res);
+    }
+
+    invalidateConfigCache(userId);
+
+    res.json({
+      ok: true,
+      deleted: {
+        expedientes: expRes.deletedCount ?? 0,
+        caminhoes: camRes.deletedCount ?? 0,
+        configuracoes: cfgRes.deletedCount ?? 0,
+        usuario: usuarioDeleted,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});

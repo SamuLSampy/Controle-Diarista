@@ -146,6 +146,33 @@ export const api = {
     });
   },
 
+  async deleteAllUserData(): Promise<{
+    ok: boolean;
+    deleted: {
+      expedientes: number;
+      caminhoes: number;
+      configuracoes: number;
+      usuario: number;
+    };
+  }> {
+    const res = await requestJson<{
+      ok: boolean;
+      deleted: {
+        expedientes: number;
+        caminhoes: number;
+        configuracoes: number;
+        usuario: number;
+      };
+    }>('/api/auth/dados', {
+      method: 'DELETE',
+      body: JSON.stringify({ confirmar: true }),
+      trackSave: true,
+    });
+    setSessionToken(null);
+    clearAllUserCache();
+    return res;
+  },
+
   getConfiguracoes(): Promise<ConfiguracaoDTO> {
     return requestJson<ConfiguracaoDTO>('/api/configuracoes');
   },

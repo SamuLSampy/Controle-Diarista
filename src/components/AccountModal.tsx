@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   KeyRound,
   Loader2,
@@ -7,6 +8,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Trash2,
   User,
   X,
 } from 'lucide-react';
@@ -34,6 +36,57 @@ export function AccountModal({
   const [localAuth, setLocalAuth] = useState<AuthMeResponse | null>(auth);
   const [loadingAuth, setLoadingAuth] = useState<boolean>(auth === null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteChecked, setDeleteChecked] = useState(false);
+  const [deleteCountdown, setDeleteCountdown] = useState(3);
+
+  useEffect(() => {
+    if (!deleteOpen || !deleteChecked) {
+      setDeleteCountdown(3);
+      return;
+    }
+    setDeleteCountdown(3);
+    const interval = window.setInterval(() => {
+      setDeleteCountdown((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(interval);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [deleteOpen, deleteChecked]);
+
+  const handleCloseDelete = () => {
+    if (busy) return;
+    setDeleteOpen(false);
+    setDeleteChecked(false);
+    setDeleteCountdown(3);
+  };
+
+  const handleConfirmDeleteAll = async () => {
+    if (!deleteChecked || deleteCountdown > 0 || busy) return;
+    setBusy(true);
+    try {
+      await api.deleteAllUserData();
+      setDeleteOpen(false);
+      setDeleteChecked(false);
+      setDeleteCountdown(3);
+      onAuthChanged();
+      onNotify('success', 'Todos os seus dados foram deletados permanentemente.');
+      onClose();
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível deletar seus dados.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (auth !== null) {
@@ -108,7 +161,7 @@ export function AccountModal({
       aria-modal="true"
       aria-label="Conta e Login Google"
     >
-      <div className="w-full max-w-lg rounded-t-2xl sm:rounded-2xl border border-[#262626] bg-[#0A0A0A] p-5 pb-safe shadow-2xl space-y-4">
+      <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[#262626] bg-[#0A0A0A] p-5 pb-safe shadow-2xl space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-5 w-5 text-emerald-400" />
@@ -267,6 +320,88 @@ export function AccountModal({
             </div>
           </div>
         )}
+
+        {/* Zona de Perigo — Deletar Todos os Dados (LGPD Art. 18, VI) */}
+        <div className="border-t border-[#1F1F1F] pt-4">
+          {!deleteOpen ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setDeleteChecked(false);
+                setDeleteCountdown(3);
+                setDeleteOpen(true);
+              }}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 text-xs font-bold text-rose-400 transition hover:bg-rose-500/20 disabled:opacity-50 active:scale-[0.98]"
+            >
+              <Trash2 className="h-4 w-4" />
+              Deletar Todos os Dados
+            </button>
+          ) : (
+            <div className="space-y-3 rounded-xl border border-rose-500/50 bg-[#140508] p-3.5">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                <div className="min-w-0 text-xs leading-relaxed text-rose-200">
+                  <p className="font-bold text-rose-300">
+                    Ação irreversível!
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-rose-200/85">
+                    Isso apagará permanentemente todos os seus expedientes,
+                    caminhões, configurações
+                    {localAuth?.authenticated
+                      ? ' e o cadastro da sua conta Google'
+                      : ''}{' '}
+                    neste app.
+                  </p>
+                </div>
+              </div>
+
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-rose-500/30 bg-black/60 p-2.5 text-[11px] text-[#EDEDED]">
+                <input
+                  type="checkbox"
+                  checked={deleteChecked}
+                  disabled={busy}
+                  onChange={(e) => setDeleteChecked(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-rose-500"
+                />
+                <span>
+                  Entendo que esta ação é permanente e quero deletar todos os
+                  meus dados.
+                </span>
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleCloseDelete}
+                  className="min-h-[42px] rounded-lg border border-[#333333] bg-black px-3 text-xs font-semibold text-[#EDEDED] hover:bg-[#141414] disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={!deleteChecked || deleteCountdown > 0 || busy}
+                  onClick={() => void handleConfirmDeleteAll()}
+                  className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-3 text-xs font-bold text-white transition hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-45 active:scale-[0.98]"
+                >
+                  {busy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {!deleteChecked
+                      ? 'Confirmar exclusão'
+                      : deleteCountdown > 0
+                        ? `Aguarde ${deleteCountdown}s...`
+                        : 'Confirmar e Deletar'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
