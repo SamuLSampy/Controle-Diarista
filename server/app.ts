@@ -14,16 +14,67 @@ import { configuracoesRouter } from './routes/configuracoes.js';
 import { expedientesRouter } from './routes/expedientes.js';
 import { resumoRouter } from './routes/resumo.js';
 
+const LOCAL_DEV_ORIGIN_REGEX =
+  /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i;
+
+const DEFAULT_ALLOWED_ORIGINS = new Set<string>([
+  'https://controle-diarista-eta.vercel.app',
+]);
+
+export function isAllowedOrigin(
+  origin: string | undefined,
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  if (!origin) return true;
+  const normalized = origin.trim().replace(/\/+$/, '');
+  if (!normalized) return true;
+
+  if (DEFAULT_ALLOWED_ORIGINS.has(normalized)) return true;
+  if (LOCAL_DEV_ORIGIN_REGEX.test(normalized)) return true;
+
+  if (env.VERCEL_URL) {
+    const vercelOrigin = `https://${env.VERCEL_URL.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '')}`;
+    if (normalized === vercelOrigin) return true;
+  }
+
+  if (env.ALLOWED_ORIGINS) {
+    const extras = env.ALLOWED_ORIGINS.split(',')
+      .map((s) => s.trim().replace(/\/+$/, ''))
+      .filter(Boolean);
+    if (extras.includes(normalized)) return true;
+  }
+
+  return false;
+}
+
 const app = express();
 
 app.set('trust proxy', 1);
 
 app.use((_req, res, next) => {
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
   next();
 });
 
-app.use(cors({ origin: true, credentials: true }));
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (isAllowedOrigin(origin)) {
+        callback(null, true);
+        return;
+      }
+      const err = new Error('Origem não autorizada pelo CORS.') as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 403;
+      callback(err);
+    },
+    credentials: true,
+  })
+);
 app.use(cookieParser());
 app.use(express.json());
 app.use(attachUserContext);

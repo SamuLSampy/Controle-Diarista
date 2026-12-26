@@ -119,7 +119,9 @@ function readGuestCookie(): string | null {
 function writeGuestCookie(guestId: string): void {
   try {
     if (typeof document === 'undefined') return;
-    document.cookie = `${GUEST_ID_KEY}=${encodeURIComponent(guestId)}; max-age=7776000; path=/; samesite=lax`;
+    const isSecure =
+      typeof window !== 'undefined' && window.location.protocol === 'https:';
+    document.cookie = `${GUEST_ID_KEY}=${encodeURIComponent(guestId)}; max-age=7776000; path=/; samesite=lax${isSecure ? '; secure' : ''}`;
   } catch {
     // ignore
   }

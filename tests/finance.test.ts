@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { isAllowedOrigin } from '../server/app.js';
 import {
   getReadUserIds,
   isValidGuestUserId,
@@ -1186,4 +1187,32 @@ test('excecaoAplicaAoUsuario filtra corretamente por escopo turno vs todos', () 
   assert.equal(excecaoAplicaAoUsuario(exNoite, turnoNoite), true);
   assert.equal(excecaoAplicaAoUsuario(exNoite, turnoDia), false);
   assert.equal(excecaoAplicaAoUsuario(exPausada, turnoNoite), false);
+});
+
+test('isAllowedOrigin permite Vercel, localhost em qualquer porta, VERCEL_URL e ALLOWED_ORIGINS e bloqueia terceiros', () => {
+  assert.equal(isAllowedOrigin(undefined, {}), true);
+  assert.equal(isAllowedOrigin('https://controle-diarista-eta.vercel.app', {}), true);
+  assert.equal(isAllowedOrigin('https://controle-diarista-eta.vercel.app/', {}), true);
+  assert.equal(isAllowedOrigin('http://localhost:5173', {}), true);
+  assert.equal(isAllowedOrigin('http://localhost:3001', {}), true);
+  assert.equal(isAllowedOrigin('https://localhost:8443', {}), true);
+  assert.equal(isAllowedOrigin('http://127.0.0.1:4173', {}), true);
+  assert.equal(isAllowedOrigin('http://[::1]:8080', {}), true);
+  assert.equal(
+    isAllowedOrigin('https://preview-abc.vercel.app', {
+      VERCEL_URL: 'preview-abc.vercel.app',
+    }),
+    true
+  );
+  assert.equal(
+    isAllowedOrigin('https://meu-dominio.com.br', {
+      ALLOWED_ORIGINS: 'https://outro.com, https://meu-dominio.com.br/',
+    }),
+    true
+  );
+
+  // Origens externas devem ser bloqueadas
+  assert.equal(isAllowedOrigin('https://evil.com', {}), false);
+  assert.equal(isAllowedOrigin('https://controle-diarista-eta.vercel.app.evil.com', {}), false);
+  assert.equal(isAllowedOrigin('http://localhost.evil.com', {}), false);
 });
