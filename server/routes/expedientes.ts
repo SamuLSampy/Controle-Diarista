@@ -1,17 +1,22 @@
 import { Router } from 'express';
 import {
+  addDays,
   getBrazilTimeHHmm,
   getBrazilTodayStr,
   getOperationalShiftInfo,
   getOperationalWeekStart,
   isValidDateStr,
   isValidHHmm,
+  resolveActiveShiftSelection,
 } from '../../shared/dates.js';
+import { getReadUserIds } from '../auth.js';
 import { ensureDatabaseConnected } from '../db.js';
 import { ExpedienteModel } from '../models/Expediente.js';
+import { TurnoExtraModel } from '../models/TurnoExtra.js';
 import {
   carregarDetalheDia,
   getOrCreateConfiguracao,
+  mapTurnoExtraDoc,
   recalcularPresenteismoSemana,
 } from '../services/financeiroService.js';
 
@@ -34,19 +39,28 @@ expedientesRouter.get('/atual', async (req, res, next) => {
     const dataLocal = resolveHoje(req.query.dataLocal ?? req.query.hoje);
     const horaLocal = resolveHora(req.query.horaLocal);
 
-    const turno = getOperationalShiftInfo(
+    const readIds = getReadUserIds(userId);
+    const extraDocs = await TurnoExtraModel.find({
+      userId: readIds.length > 1 ? { $in: readIds } : userId,
+      data: { $gte: addDays(dataLocal, -1), $lte: addDays(dataLocal, 1) },
+    }).lean();
+    const recentExtras = extraDocs.map(mapTurnoExtraDoc);
+
+    const active = resolveActiveShiftSelection(
       dataLocal,
       horaLocal,
-      config.horarioInicioExpediente,
-      config.horarioFimExpediente
+      config,
+      recentExtras
     );
 
     const detalhe = await carregarDetalheDia(
       userId,
-      turno.operationalDate,
+      active.data,
       dataLocal,
-      horaLocal
+      horaLocal,
+      active.extraId
     );
+    detalhe.turnoAutoResolvido = active;
     res.json(detalhe);
   } catch (err) {
     next(err);
@@ -64,7 +78,17 @@ expedientesRouter.get('/:data', async (req, res, next) => {
     await ensureDatabaseConnected();
     const dataLocal = resolveHoje(req.query.dataLocal ?? req.query.hoje);
     const horaLocal = resolveHora(req.query.horaLocal);
-    const detalhe = await carregarDetalheDia(req.userId, data, dataLocal, horaLocal);
+    const extraId =
+      typeof req.query.extraId === 'string' && req.query.extraId.trim()
+        ? req.query.extraId.trim()
+        : null;
+    const detalhe = await carregarDetalheDia(
+      req.userId,
+      data,
+      dataLocal,
+      horaLocal,
+      extraId
+    );
     res.json(detalhe);
   } catch (err) {
     next(err);

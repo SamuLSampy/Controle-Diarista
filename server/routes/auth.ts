@@ -12,6 +12,7 @@ import { ensureDatabaseConnected } from '../db.js';
 import { CaminhaoModel } from '../models/Caminhao.js';
 import { ConfiguracaoModel } from '../models/Configuracao.js';
 import { ExpedienteModel } from '../models/Expediente.js';
+import { TurnoExtraModel } from '../models/TurnoExtra.js';
 import { UsuarioModel } from '../models/Usuario.js';
 import { invalidateConfigCache } from '../services/financeiroService.js';
 
@@ -115,6 +116,7 @@ authRouter.post('/google', async (req, res, next) => {
           await Promise.all([
             ExpedienteModel.updateMany({ userId: sourceGuestId }, { $set: { userId } }),
             CaminhaoModel.updateMany({ userId: sourceGuestId }, { $set: { userId } }),
+            TurnoExtraModel.updateMany({ userId: sourceGuestId }, { $set: { userId } }),
           ]);
         }
 
@@ -250,6 +252,7 @@ authRouter.delete('/dados', async (req, res, next) => {
       CaminhaoModel.deleteMany({ userId }),
       ExpedienteModel.deleteMany({ userId }),
       ConfiguracaoModel.deleteMany({ userId }),
+      TurnoExtraModel.deleteMany({ userId }),
     ]);
 
     let usuarioDeleted = 0;

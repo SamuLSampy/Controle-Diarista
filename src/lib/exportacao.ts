@@ -37,6 +37,10 @@ function sanitizeLabel(text: string): string {
 
 function formatDayStatusLabel(dia: ExportacaoDiaDTO): string {
   if (dia.adiadoParaProximaFolha) return 'Pago na próxima folha';
+  if (dia.ehExtra) {
+    const label = `Extra (${dia.turnoCodigo || 'Extra'})`;
+    return dia.transferidoDaFolhaAnterior ? `${label} (Folha anterior)` : label;
+  }
   let baseLabel = 'Sem registro';
   if (dia.status === 'trabalhado') baseLabel = 'Presente';
   else if (dia.status === 'falta') baseLabel = 'Falta';
@@ -122,6 +126,7 @@ export async function buildExcelWorkbook(
         periodo.dataFechamento ? formatDateBRFull(periodo.dataFechamento) : '-',
       ],
       ['Dias Trabalhados', periodo.diasTrabalhados],
+      ['Turnos Extras', periodo.quantidadeExtras ?? 0],
       ['Faltas', periodo.diasFalta],
       ['Dias Sem Operação', periodo.diasDesativados],
       ['Total de Caminhões', periodo.totalCaminhoes],
@@ -131,6 +136,10 @@ export async function buildExcelWorkbook(
     if (mostrarValores) {
       currencyRows.push(resumoRows.length);
       resumoRows.push(['Diárias Fixas (R$)', periodo.totalDiarias]);
+      if ((periodo.totalExtras ?? 0) > 0 || (periodo.quantidadeExtras ?? 0) > 0) {
+        currencyRows.push(resumoRows.length);
+        resumoRows.push(['Diárias Extras (R$)', periodo.totalExtras ?? 0]);
+      }
       currencyRows.push(resumoRows.length);
       resumoRows.push(['Presenteísmo (R$)', periodo.totalPresenteismo]);
       resumoRows.push(['Situação Presenteísmo', presenteismoDetalhe]);
@@ -184,7 +193,7 @@ export async function buildExcelWorkbook(
             'TOTAL',
             '',
             `${periodo.diasTrabalhados} trab. | ${periodo.diasFalta} falta(s) | ${periodo.diasDesativados} sem op.`,
-            periodo.totalDiarias,
+            periodo.totalDiarias + (periodo.totalExtras ?? 0),
             periodo.totalPresenteismo,
             periodo.totalCaminhoes,
             periodo.totalComissoes,
@@ -405,8 +414,11 @@ export async function buildPdfDocument(
     const cards = [
       {
         title: 'DIÁRIAS FIXAS',
-        value: formatBRL(periodo.totalDiarias),
-        sub: `${periodo.diasTrabalhados} dia(s) trab.`,
+        value: formatBRL(periodo.totalDiarias + (periodo.totalExtras ?? 0)),
+        sub:
+          (periodo.quantidadeExtras ?? 0) > 0
+            ? `${periodo.diasTrabalhados} trab. + ${periodo.quantidadeExtras} extra(s)`
+            : `${periodo.diasTrabalhados} dia(s) trab.`,
         dark: false,
       },
       {
@@ -480,7 +492,7 @@ export async function buildPdfDocument(
     doc.setFontSize(8.5);
     doc.setTextColor(70, 70, 70);
     doc.text(
-      `Resumo: ${periodo.diasTrabalhados} trab. | ${periodo.diasFalta} falta(s) | ${periodo.diasDesativados} sem op. - Comissões: ${comissoesResumo}`,
+      `Resumo: ${periodo.diasTrabalhados} trab.${(periodo.quantidadeExtras ?? 0) > 0 ? ` | ${periodo.quantidadeExtras} extra(s)` : ''} | ${periodo.diasFalta} falta(s) | ${periodo.diasDesativados} sem op. - Comissões: ${comissoesResumo}`,
       marginX,
       62
     );
@@ -536,7 +548,7 @@ export async function buildPdfDocument(
               'TOTAL',
               '',
               `${periodo.diasTrabalhados} trab. / ${periodo.diasFalta} fal.`,
-              formatBRL(periodo.totalDiarias),
+              formatBRL(periodo.totalDiarias + (periodo.totalExtras ?? 0)),
               formatBRL(periodo.totalPresenteismo),
               String(periodo.totalCaminhoes),
               formatBRL(periodo.totalComissoes),

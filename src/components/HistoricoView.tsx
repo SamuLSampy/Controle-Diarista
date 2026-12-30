@@ -51,6 +51,7 @@ import {
   getLocalTodayStr,
 } from '../lib/format';
 import { CaminhaoEditModal } from './CaminhaoEditModal';
+import { ExtraModal } from './ExtraModal';
 import { PresenteismoBanner } from './PresenteismoBanner';
 
 interface HistoricoViewProps {
@@ -125,8 +126,11 @@ export function HistoricoView({
     () => getCachedCalendario(cacheScope, initialParsed.year, initialParsed.month)
   );
   const [selectedDate, setSelectedDate] = useState<string>(initialDate);
+  const [selectedExtraId, setSelectedExtraId] = useState<string | null>(null);
+  const [extraModalOpen, setExtraModalOpen] = useState(false);
+  const [confirmRemoveExtra, setConfirmRemoveExtra] = useState(false);
   const [dayDetail, setDayDetail] = useState<ExpedienteDetalheResponse | null>(
-    () => getCachedExpediente(cacheScope, initialDate)
+    () => getCachedExpediente(cacheScope, initialDate, null)
   );
   const [loadingCal, setLoadingCal] = useState(false);
   const [loadingDay, setLoadingDay] = useState(false);
@@ -174,9 +178,9 @@ export function HistoricoView({
   }, [cacheScope, ano, mes, onNotify]);
 
   const loadDayDetail = useCallback(
-    async (dateStr: string) => {
+    async (dateStr: string, extraId?: string | null) => {
       const reqId = ++dayReqIdRef.current;
-      const cached = getCachedExpediente(cacheScope, dateStr);
+      const cached = getCachedExpediente(cacheScope, dateStr, extraId);
       if (cached) {
         setDayDetail(cached);
         setObsInput(cached.expediente?.observacoes ?? '');
@@ -184,7 +188,7 @@ export function HistoricoView({
       setLoadingDay(!cached);
 
       try {
-        const res = await api.getExpediente(dateStr);
+        const res = await api.getExpediente(dateStr, extraId);
         if (reqId !== dayReqIdRef.current) return;
         setDayDetail(res);
         setObsInput(res.expediente?.observacoes ?? '');
@@ -211,6 +215,7 @@ export function HistoricoView({
     setAno(p.year);
     setMes(p.month);
     setSelectedDate(activeShiftDate);
+    setSelectedExtraId(null);
   }, [activeShiftDate]);
 
   useEffect(() => {
@@ -218,8 +223,8 @@ export function HistoricoView({
   }, [loadCalendar, refreshTrigger]);
 
   useEffect(() => {
-    loadDayDetail(selectedDate);
-  }, [selectedDate, loadDayDetail, refreshTrigger]);
+    loadDayDetail(selectedDate, selectedExtraId);
+  }, [selectedDate, selectedExtraId, loadDayDetail, refreshTrigger]);
 
   const handleShiftMonth = (delta: number) => {
     const next = shiftYearMonth(ano, mes, delta);
@@ -333,7 +338,11 @@ export function HistoricoView({
     try {
       const res = await api.addCaminhao({
         data: selectedDate,
-        horario: dayDetail.config.horarioInicioExpediente || '22:00',
+        extraId: dayDetail.extraAtivo?._id ?? null,
+        horario:
+          dayDetail.extraAtivo?.horarioInicio ||
+          dayDetail.config.horarioInicioExpediente ||
+          '22:00',
         quantidadeCaixas: parsedCaixas,
         valorComissao:
           btn?.valor ?? autoMatch?.valor ?? botoes[0]?.valor ?? 5,
@@ -352,6 +361,30 @@ export function HistoricoView({
       onNotify(
         'error',
         err instanceof Error ? err.message : 'Erro ao adicionar caminhão.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRemoveExtra = async () => {
+    const extra = dayDetail?.extraAtivo;
+    if (!extra) return;
+    if (!confirmRemoveExtra) {
+      setConfirmRemoveExtra(true);
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await api.deleteExtra(extra._id);
+      setConfirmRemoveExtra(false);
+      setSelectedExtraId(null);
+      await syncAfterMutation(res.dia);
+      onNotify('info', `Extra ${extra.turnoCodigo} removido.`);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Erro ao remover turno extra.'
       );
     } finally {
       setSaving(false);
@@ -524,7 +557,11 @@ export function HistoricoView({
               <button
                 key={dia.data}
                 type="button"
-                onClick={() => setSelectedDate(dia.data)}
+                onClick={() => {
+                  setSelectedDate(dia.data);
+                  setSelectedExtraId(null);
+                  setConfirmRemoveExtra(false);
+                }}
                 className={`relative flex h-14 flex-col items-center justify-between rounded-lg border p-1 transition active:scale-95 ${statusClasses} ${
                   isSelected
                     ? 'ring-2 ring-white ring-offset-1 ring-offset-[#0A0A0A]'
@@ -541,12 +578,22 @@ export function HistoricoView({
                   >
                     {dia.diaNumero}
                   </span>
-                  {dia.ehFechamentoFolha && (
-                    <span
-                      title="Fechamento de Folha"
-                      className="h-1.5 w-1.5 rounded-full bg-amber-400"
-                    />
-                  )}
+                  <div className="flex items-center gap-0.5">
+                    {dia.quantidadeExtras && dia.quantidadeExtras > 0 ? (
+                      <span
+                        title={`${dia.quantidadeExtras} turno(s) extra(s)`}
+                        className="text-[7px] font-extrabold leading-none text-cyan-400"
+                      >
+                        +EX
+                      </span>
+                    ) : null}
+                    {dia.ehFechamentoFolha && (
+                      <span
+                        title="Fechamento de Folha"
+                        className="h-1.5 w-1.5 rounded-full bg-amber-400"
+                      />
+                    )}
+                  </div>
                 </div>
 
                 <div className="w-full text-center leading-none">
@@ -650,6 +697,84 @@ export function HistoricoView({
               compact
             />
 
+            {/* Seletor separado de turnos quando há mais de 1 turno no dia */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {dayDetail.extrasDoDia && dayDetail.extrasDoDia.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedExtraId(null);
+                      setConfirmRemoveExtra(false);
+                    }}
+                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition active:scale-95 ${
+                      !dayDetail.extraAtivo
+                        ? 'border-white bg-white text-black'
+                        : 'border-[#262626] bg-black text-[#A1A1A1] hover:text-white'
+                    }`}
+                  >
+                    Turno Normal
+                  </button>
+                  {dayDetail.extrasDoDia.map((ex) => {
+                    const active = dayDetail.extraAtivo?._id === ex._id;
+                    return (
+                      <button
+                        key={ex._id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedExtraId(ex._id);
+                          setConfirmRemoveExtra(false);
+                        }}
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition active:scale-95 ${
+                          active
+                            ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                            : 'border-cyan-500/30 bg-black text-cyan-400 hover:bg-cyan-500/10'
+                        }`}
+                      >
+                        Extra {ex.turnoCodigo} ({ex.horarioInicio})
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setExtraModalOpen(true)}
+                className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#262626] bg-black px-2.5 py-1.5 text-xs font-medium text-[#A1A1A1] hover:border-[#404040] hover:text-white active:scale-95"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Fazer Extra
+              </button>
+            </div>
+
+            {dayDetail.extraAtivo && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-cyan-500/35 bg-[#041316] px-3 py-2 text-xs">
+                <div className="min-w-0">
+                  <p className="font-bold text-cyan-300">
+                    Turno Extra {dayDetail.extraAtivo.turnoCodigo}
+                  </p>
+                  <p className="text-[11px] text-[#A1A1A1] tabular-nums">
+                    {dayDetail.extraAtivo.horarioInicio} →{' '}
+                    {dayDetail.extraAtivo.horarioFim} • Diária{' '}
+                    {formatBRL(dayDetail.extraAtivo.diariaBase)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleRemoveExtra()}
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2.5 py-1.5 text-[11px] font-semibold active:scale-95 ${
+                    confirmRemoveExtra
+                      ? 'border-rose-500/60 bg-rose-500/20 text-rose-300'
+                      : 'border-[#262626] bg-black text-[#A1A1A1] hover:text-rose-400'
+                  }`}
+                >
+                  <Trash2 className="h-3 w-3" />
+                  {confirmRemoveExtra ? 'Confirmar' : 'Remover'}
+                </button>
+              </div>
+            )}
+
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-lg border border-[#1F1F1F] bg-black p-2.5">
                 <p className="text-[10px] text-[#777777]">Diária</p>
@@ -671,6 +796,7 @@ export function HistoricoView({
               </div>
             </div>
 
+            {!dayDetail.extraAtivo && (
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -729,8 +855,9 @@ export function HistoricoView({
                 Limpar Dia
               </button>
             </div>
+            )}
 
-            {dayDetail.expediente && (
+            {!dayDetail.extraAtivo && dayDetail.expediente && (
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -924,6 +1051,19 @@ export function HistoricoView({
           saving={saving}
           onClose={() => setEditingCaminhao(null)}
           onSave={handleEditSave}
+        />
+      )}
+
+      {extraModalOpen && dayDetail && (
+        <ExtraModal
+          config={dayDetail.config}
+          initialDate={selectedDate}
+          onClose={() => setExtraModalOpen(false)}
+          onCreated={async (novoDia) => {
+            setSelectedExtraId(novoDia.extraAtivo?._id ?? null);
+            await syncAfterMutation(novoDia);
+          }}
+          onNotify={onNotify}
         />
       )}
     </div>

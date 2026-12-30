@@ -165,6 +165,11 @@ export function PresenteismoBanner({
                   >
                     {labelValue}
                   </span>
+                  {d.quantidadeExtras && d.quantidadeExtras > 0 ? (
+                    <span className="mt-0.5 text-[8px] font-bold leading-none text-cyan-400">
+                      +EX
+                    </span>
+                  ) : null}
                 </div>
               );
             })}

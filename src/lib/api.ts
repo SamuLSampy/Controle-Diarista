@@ -3,6 +3,7 @@ import type {
   BootstrapResponse,
   CalendarioMesResponse,
   CaminhaoDTO,
+  CodigoTurnoExtra,
   ConfiguracaoDTO,
   CorBotao,
   EscopoExcecaoCalendario,
@@ -14,6 +15,7 @@ import type {
   ResumoCompletoResponse,
   StatusExpediente,
   TipoExcecaoCalendario,
+  TurnoExtraDTO,
   UsuarioDTO,
 } from '../../shared/types';
 import {
@@ -200,11 +202,50 @@ export const api = {
     );
   },
 
-  getExpediente(data: string): Promise<ExpedienteDetalheResponse> {
+  getExpediente(
+    data: string,
+    extraId?: string | null
+  ): Promise<ExpedienteDetalheResponse> {
     const dataLocal = getLocalTodayStr();
     const horaLocal = getLocalTimeHHmm();
+    const extraParam = extraId ? `&extraId=${encodeURIComponent(extraId)}` : '';
     return requestJson<ExpedienteDetalheResponse>(
-      `/api/expedientes/${data}?dataLocal=${dataLocal}&hoje=${dataLocal}&horaLocal=${horaLocal}`
+      `/api/expedientes/${data}?dataLocal=${dataLocal}&hoje=${dataLocal}&horaLocal=${horaLocal}${extraParam}`
+    );
+  },
+
+  createExtra(payload: {
+    data: string;
+    turnoCodigo: CodigoTurnoExtra;
+    horarioInicio?: string;
+    horarioFim?: string;
+    diariaBase?: number;
+    observacoes?: string;
+  }): Promise<{ extra: TurnoExtraDTO; dia: ExpedienteDetalheResponse }> {
+    const dataLocal = getLocalTodayStr();
+    const horaLocal = getLocalTimeHHmm();
+    return requestJson<{ extra: TurnoExtraDTO; dia: ExpedienteDetalheResponse }>(
+      `/api/extras?dataLocal=${dataLocal}&horaLocal=${horaLocal}`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ ...payload, dataLocal, horaLocal }),
+        trackSave: true,
+      }
+    );
+  },
+
+  deleteExtra(id: string): Promise<{
+    deletedId: string;
+    dia: ExpedienteDetalheResponse;
+  }> {
+    const dataLocal = getLocalTodayStr();
+    const horaLocal = getLocalTimeHHmm();
+    return requestJson<{ deletedId: string; dia: ExpedienteDetalheResponse }>(
+      `/api/extras/${id}?dataLocal=${dataLocal}&horaLocal=${horaLocal}`,
+      {
+        method: 'DELETE',
+        trackSave: true,
+      }
     );
   },
 
@@ -242,6 +283,7 @@ export const api = {
 
   addCaminhao(payload: {
     data: string;
+    extraId?: string | null;
     horario?: string;
     quantidadeCaixas?: number | null;
     valorComissao?: number;

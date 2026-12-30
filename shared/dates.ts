@@ -1,4 +1,11 @@
-import type { AnaliseTurnoDTO, ConfiguracaoDTO, TurnoInfoDTO } from './types.js';
+import type {
+  AnaliseTurnoDTO,
+  CodigoTurnoExtra,
+  ConfiguracaoDTO,
+  SlotTurnoRef,
+  TurnoExtraDTO,
+  TurnoInfoDTO,
+} from './types.js';
 
 const BRAZIL_TZ = 'America/Sao_Paulo';
 
@@ -550,4 +557,152 @@ export function formatShortDateBR(dateStr: string): string {
 export function formatFullDateBR(dateStr: string): string {
   const { year, month, day } = parseDateStr(dateStr);
   return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
+}
+
+export interface TurnoExtraPreset {
+  codigo: CodigoTurnoExtra;
+  label: string;
+  horarioInicio: string;
+  horarioFim: string;
+}
+
+export const TURNOS_EXTRA_PRESETS: Record<CodigoTurnoExtra, TurnoExtraPreset> = {
+  T1: {
+    codigo: 'T1',
+    label: 'T1 • Manhã',
+    horarioInicio: '06:00',
+    horarioFim: '14:20',
+  },
+  T2: {
+    codigo: 'T2',
+    label: 'T2 • Tarde',
+    horarioInicio: '14:20',
+    horarioFim: '22:20',
+  },
+  T3: {
+    codigo: 'T3',
+    label: 'T3 • Noite',
+    horarioInicio: '22:00',
+    horarioFim: '06:00',
+  },
+};
+
+export function isTimeInsideShiftWindow(
+  horaHHmm: string,
+  inicioHHmm: string,
+  fimHHmm: string
+): boolean {
+  const nowMin = parseHHmmToMinutes(horaHHmm);
+  const startMin = parseHHmmToMinutes(inicioHHmm);
+  const endMin = parseHHmmToMinutes(fimHHmm);
+  if (startMin === endMin) return false;
+  if (startMin < endMin) {
+    return nowMin >= startMin && nowMin < endMin;
+  }
+  return nowMin >= startMin || nowMin < endMin;
+}
+
+/**
+ * Resolve automaticamente qual turno está ativo agora no celular:
+ * 1. Se o horário atual está dentro do turno normal -> SEMPRE abre o turno normal (evita lançar no extra).
+ * 2. Se fora do turno normal, mas dentro da janela de algum Extra -> abre o Extra ativo.
+ * 3. Caso contrário -> abre o turno normal operacional.
+ */
+export function resolveActiveShiftSelection(
+  calendarDateStr: string,
+  currentHHmm: string,
+  config: Pick<ConfiguracaoDTO, 'horarioInicioExpediente' | 'horarioFimExpediente'>,
+  extras: Pick<TurnoExtraDTO, '_id' | 'data' | 'horarioInicio' | 'horarioFim'>[] = []
+): SlotTurnoRef {
+  const safeNow = isValidHHmm(currentHHmm) ? currentHHmm : '12:00';
+  const normalInfo = getOperationalShiftInfo(
+    calendarDateStr,
+    safeNow,
+    config.horarioInicioExpediente,
+    config.horarioFimExpediente
+  );
+
+  // Prioridade 1: dentro da janela do turno normal
+  if (
+    isTimeInsideShiftWindow(
+      safeNow,
+      config.horarioInicioExpediente,
+      config.horarioFimExpediente
+    )
+  ) {
+    return { data: normalInfo.operationalDate, extraId: null };
+  }
+
+  // Prioridade 2: dentro da janela de algum turno extra
+  const nowMin = parseHHmmToMinutes(safeNow);
+  const prevDate = addDays(calendarDateStr, -1);
+  for (const ex of extras) {
+    const startMin = parseHHmmToMinutes(ex.horarioInicio);
+    const endMin = parseHHmmToMinutes(ex.horarioFim);
+    if (startMin < endMin) {
+      if (ex.data === calendarDateStr && nowMin >= startMin && nowMin < endMin) {
+        return { data: ex.data, extraId: ex._id };
+      }
+    } else if (startMin > endMin) {
+      if (
+        (ex.data === calendarDateStr && nowMin >= startMin) ||
+        (ex.data === prevDate && nowMin < endMin)
+      ) {
+        return { data: ex.data, extraId: ex._id };
+      }
+    }
+  }
+
+  // Prioridade 3: fora de ambos
+  return { data: normalInfo.operationalDate, extraId: null };
+}
+
+/**
+ * Monta os slots cronológicos de um dia (turno normal + extras daquele dia),
+ * ordenados pelo horário de início para que `<` e `>` façam:
+ * 30/12 (T3) -> 31/12 Extra (T1) -> 31/12 (T3) -> 01/01 (T3).
+ */
+export function buildDaySlots(
+  data: string,
+  config: Pick<ConfiguracaoDTO, 'horarioInicioExpediente'>,
+  extrasDoDia: Pick<TurnoExtraDTO, '_id' | 'data' | 'turnoCodigo' | 'horarioInicio'>[] = []
+): SlotTurnoRef[] {
+  const entries: Array<{
+    data: string;
+    extraId: string | null;
+    label?: string;
+    startMin: number;
+    isExtra: boolean;
+    code: string;
+  }> = [
+    {
+      data,
+      extraId: null,
+      startMin: parseHHmmToMinutes(config.horarioInicioExpediente || '22:00'),
+      isExtra: false,
+      code: '',
+    },
+    ...extrasDoDia
+      .filter((e) => e.data === data)
+      .map((e) => ({
+        data: e.data,
+        extraId: e._id,
+        label: `Extra ${e.turnoCodigo}`,
+        startMin: parseHHmmToMinutes(e.horarioInicio || '06:00'),
+        isExtra: true,
+        code: e.turnoCodigo,
+      })),
+  ];
+
+  entries.sort((a, b) => {
+    if (a.startMin !== b.startMin) return a.startMin - b.startMin;
+    if (a.isExtra !== b.isExtra) return a.isExtra ? 1 : -1;
+    return a.code.localeCompare(b.code);
+  });
+
+  return entries.map(({ data: d, extraId, label }) => ({
+    data: d,
+    extraId,
+    ...(label ? { label } : {}),
+  }));
 }

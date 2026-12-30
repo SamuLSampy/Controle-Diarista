@@ -13,6 +13,7 @@ import {
 } from '../server/services/financeiroService.js';
 import {
   analisarTurno,
+  buildDaySlots,
   computeTruckRecordedAt,
   getBrazilTimeHHmm,
   getBrazilTodayStr,
@@ -25,6 +26,7 @@ import {
   getWeeklyPayrollCycleBounds,
   isPayrollClosingDateByConfig,
   isValidHHmm,
+  resolveActiveShiftSelection,
   shiftActivePayrollCycle,
 } from '../shared/dates.js';
 import {
@@ -49,6 +51,7 @@ import type {
   CaminhaoDTO,
   ExcecaoCalendarioDTO,
   ExpedienteDTO,
+  TurnoExtraDTO,
 } from '../shared/types.js';
 
 function makeExpediente(
@@ -1215,4 +1218,145 @@ test('isAllowedOrigin permite Vercel, localhost em qualquer porta, VERCEL_URL e 
   assert.equal(isAllowedOrigin('https://evil.com', {}), false);
   assert.equal(isAllowedOrigin('https://controle-diarista-eta.vercel.app.evil.com', {}), false);
   assert.equal(isAllowedOrigin('http://localhost.evil.com', {}), false);
+});
+
+test('resolveActiveShiftSelection abre Extra durante o turno extra e muda automaticamente ao entrar no turno normal', () => {
+  const cfg = {
+    horarioInicioExpediente: '22:00',
+    horarioFimExpediente: '06:00',
+  };
+  const extras = [
+    {
+      _id: 'ex-t1-31',
+      data: '2026-12-31',
+      horarioInicio: '06:00',
+      horarioFim: '14:20',
+    },
+  ];
+
+  // Às 09:15 do dia 31/12 está dentro do Extra T1 (06:00-14:20) -> abre Extra T1
+  assert.deepEqual(resolveActiveShiftSelection('2026-12-31', '09:15', cfg, extras), {
+    data: '2026-12-31',
+    extraId: 'ex-t1-31',
+  });
+
+  // Às 22:00 do dia 31/12 entrou no turno normal (22:00-06:00) -> muda automaticamente para o turno normal!
+  assert.deepEqual(resolveActiveShiftSelection('2026-12-31', '22:00', cfg, extras), {
+    data: '2026-12-31',
+    extraId: null,
+  });
+
+  // Às 02:30 do dia 01/01 ainda está no turno normal de 31/12 -> mantém turno normal de 31/12
+  assert.deepEqual(resolveActiveShiftSelection('2027-01-01', '02:30', cfg, extras), {
+    data: '2026-12-31',
+    extraId: null,
+  });
+
+  // Às 18:00 do dia 31/12 está fora de ambos -> abre turno normal de 31/12
+  assert.deepEqual(resolveActiveShiftSelection('2026-12-31', '18:00', cfg, extras), {
+    data: '2026-12-31',
+    extraId: null,
+  });
+});
+
+test('buildDaySlots ordena cronologicamente 31/12 Extra (T1) antes de 31/12 Normal (T3)', () => {
+  const slots = buildDaySlots(
+    '2026-12-31',
+    { horarioInicioExpediente: '22:00' },
+    [
+      {
+        _id: 'ex-t1',
+        data: '2026-12-31',
+        turnoCodigo: 'T1',
+        horarioInicio: '06:00',
+      },
+    ]
+  );
+
+  assert.equal(slots.length, 2);
+  assert.deepEqual(slots[0], { data: '2026-12-31', extraId: 'ex-t1', label: 'Extra T1' });
+  assert.deepEqual(slots[1], { data: '2026-12-31', extraId: null });
+});
+
+test('extras somam diária + presenteísmo + comissões separadamente sem mascarar falta na meta', () => {
+  const cfg = {
+    ...DEFAULT_CONFIG,
+    tipoFechamentoFolha: 'semanal' as const,
+    diaSemanaFechamento: 4, // Qui..Qua
+    diasFolgaSemana: [6, 7],
+    metaDiasSemana: 5,
+    valorDiaria: 120,
+    valorPresenteismo: 10,
+  };
+  const exps: ExpedienteDTO[] = [
+    makeExpediente('2026-12-31', 'trabalhado'),
+    makeExpediente('2027-01-01', 'trabalhado'),
+  ];
+  const extras: TurnoExtraDTO[] = [
+    {
+      _id: 'ex-t1-31',
+      data: '2026-12-31',
+      turnoCodigo: 'T1',
+      horarioInicio: '06:00',
+      horarioFim: '14:20',
+      diariaBase: 120,
+      observacoes: 'Dobrada',
+    },
+  ];
+  const cams: CaminhaoDTO[] = [
+    { ...makeCaminhao('2026-12-31', 5), extraId: 'ex-t1-31' }, // Extra
+    { ...makeCaminhao('2026-12-31', 10), extraId: null }, // Normal
+  ];
+
+  // Em andamento: 2 normais + 1 extra = 2*120 (diárias) + 120 (extra) + 3*10 (pres) + 15 (comissões) = 405
+  const sem = calcularResumoSemana('2026-12-31', exps, cams, cfg, '2027-01-02', [], extras);
+  assert.equal(sem.presenteismo.diasTrabalhados, 2); // extra NÃO conta como dia normal na meta
+  assert.equal(sem.presenteismo.quantidadeExtras, 1);
+  assert.equal(sem.totalDiarias, 240);
+  assert.equal(sem.totalExtras, 120);
+  assert.equal(sem.quantidadeExtras, 1);
+  assert.equal(sem.totalPresenteismo, 30);
+  assert.equal(sem.totalComissoes, 15);
+  assert.equal(sem.totalGeral, 405);
+
+  const per = calcularResumoPeriodo(
+    { modo: 'folha', inicio: '2026-12-31', fim: '2027-01-06', dataFechamento: '2027-01-07' },
+    exps,
+    cams,
+    cfg,
+    '2027-01-02',
+    [],
+    extras
+  );
+  assert.equal(per.totalGeral, 405);
+  assert.equal(per.totalExtras, 120);
+  assert.equal(per.quantidadeExtras, 1);
+
+  const diasExp = montarDiasExportacao(
+    '2026-12-31',
+    '2027-01-06',
+    exps,
+    cams,
+    cfg,
+    '2027-01-02',
+    [],
+    'folha',
+    extras
+  );
+  // Dia 31/12 tem 2 linhas: Extra (T1 06:00) ANTES de Normal (T3 22:00)
+  assert.equal(diasExp[0].data, '2026-12-31');
+  assert.equal(diasExp[0].ehExtra, true);
+  assert.equal(diasExp[0].turnoCodigo, 'T1');
+  assert.equal(diasExp[0].totalComissoes, 5);
+  assert.equal(diasExp[1].data, '2026-12-31');
+  assert.equal(Boolean(diasExp[1].ehExtra), false);
+  assert.equal(diasExp[1].totalComissoes, 10);
+  assert.equal(diasExp.reduce((s, d) => s + d.totalDia, 0), per.totalGeral);
+
+  // Com 1 falta em dia normal: presenteísmo zera para TODOS (inclusive para o extra!)
+  const expsComFalta: ExpedienteDTO[] = [...exps, makeExpediente('2027-01-04', 'falta')];
+  const semFalta = calcularResumoSemana('2026-12-31', expsComFalta, cams, cfg, '2027-01-05', [], extras);
+  assert.equal(semFalta.presenteismo.status, 'perdido');
+  assert.equal(semFalta.totalPresenteismo, 0);
+  assert.equal(semFalta.totalExtras, 120); // mantém diária do extra
 });

@@ -1,5 +1,6 @@
 import {
   addDays,
+  buildDaySlots,
   getBrazilTimeHHmm,
   getBrazilTodayStr,
   getOperationalShiftInfo,
@@ -18,6 +19,7 @@ import {
 import type {
   BotaoComissaoDTO,
   CaminhaoDTO,
+  CodigoTurnoExtra,
   ConfiguracaoDTO,
   CorBotao,
   EscopoExcecaoCalendario,
@@ -28,6 +30,7 @@ import type {
   StatusPresenteismo,
   TipoExcecaoCalendario,
   TipoFechamentoFolha,
+  TurnoExtraDTO,
   WeekPresenteismoDTO,
 } from '../../shared/types.js';
 import { getReadUserIds, isGuestUserId } from '../auth.js';
@@ -35,6 +38,7 @@ import { CaminhaoModel } from '../models/Caminhao.js';
 import { ConfiguracaoModel } from '../models/Configuracao.js';
 import { ExcecaoCalendarioModel } from '../models/ExcecaoCalendario.js';
 import { ExpedienteModel } from '../models/Expediente.js';
+import { TurnoExtraModel } from '../models/TurnoExtra.js';
 
 export function mapConfigDoc(doc: {
   nomeTurno?: string;
@@ -136,6 +140,7 @@ export function mapExpedienteDoc(doc: {
 export function mapCaminhaoDoc(doc: {
   _id: unknown;
   expedienteId?: unknown;
+  extraId?: unknown;
   data: string;
   horario: string;
   registradoEm?: Date | string | null;
@@ -159,6 +164,7 @@ export function mapCaminhaoDoc(doc: {
   return {
     _id: String(doc._id),
     expedienteId: doc.expedienteId ? String(doc.expedienteId) : undefined,
+    extraId: doc.extraId ? String(doc.extraId) : null,
     data: doc.data,
     horario: doc.horario,
     registradoEm: registradoEmIso,
@@ -170,6 +176,26 @@ export function mapCaminhaoDoc(doc: {
     identificacao: doc.identificacao ?? '',
     botaoLabel: doc.botaoLabel ?? '',
     botaoCor: doc.botaoCor ?? '',
+  };
+}
+
+export function mapTurnoExtraDoc(doc: {
+  _id: unknown;
+  data: string;
+  turnoCodigo: CodigoTurnoExtra;
+  horarioInicio: string;
+  horarioFim: string;
+  diariaBase: number;
+  observacoes?: string;
+}): TurnoExtraDTO {
+  return {
+    _id: String(doc._id),
+    data: doc.data,
+    turnoCodigo: doc.turnoCodigo,
+    horarioInicio: doc.horarioInicio,
+    horarioFim: doc.horarioFim,
+    diariaBase: Number(doc.diariaBase),
+    observacoes: doc.observacoes ?? '',
   };
 }
 
@@ -437,7 +463,8 @@ export async function carregarDetalheDia(
   userId: string,
   data: string,
   calendarDateStr?: string,
-  horaLocal?: string
+  horaLocal?: string,
+  extraId?: string | null
 ): Promise<ExpedienteDetalheResponse> {
   const [config, excecoesAtivas] = await Promise.all([
     getOrCreateConfiguracao(userId),
@@ -457,6 +484,11 @@ export async function carregarDetalheDia(
     semanaInicio
   );
 
+  const prevDay = addDays(data, -1);
+  const nextDay = addDays(data, 1);
+  const extrasQueryMin = prevDay < minWeekDate ? prevDay : minWeekDate;
+  const extrasQueryMax = nextDay > semanaFim ? nextDay : semanaFim;
+
   const refCalendarDate = calendarDateStr || getBrazilTodayStr();
   const refHora = horaLocal || getBrazilTimeHHmm();
   const turnoInfo = getOperationalShiftInfo(
@@ -470,28 +502,49 @@ export async function carregarDetalheDia(
   const readIds = getReadUserIds(userId);
   const userFilter = readIds.length > 1 ? { $in: readIds } : userId;
 
-  const [weekDocsRaw, caminhaoDocs] = await Promise.all([
+  const [weekDocsRaw, allExtrasRaw] = await Promise.all([
     ExpedienteModel.find({
       userId: userFilter,
       data: { $gte: minWeekDate, $lte: semanaFim },
     })
       .select('userId data semanaInicio status diariaBase statusPresenteismoSemana valorPresenteismoAplicado observacoes')
       .lean(),
-    CaminhaoModel.find({ userId: userFilter, data })
-      .select('expedienteId data horario registradoEm quantidadeCaixas valorComissao identificacao botaoLabel botaoCor')
-      .sort({ registradoEm: -1, createdAt: -1 })
+    TurnoExtraModel.find({
+      userId: userFilter,
+      data: { $gte: extrasQueryMin, $lte: extrasQueryMax },
+    })
+      .sort({ data: 1, horarioInicio: 1 })
       .lean(),
   ]);
+
+  const allExtras = allExtrasRaw.map(mapTurnoExtraDoc);
+  const extrasDoDia = allExtras.filter((e) => e.data === data);
+  const extraAtivo = extraId
+    ? extrasDoDia.find((e) => e._id === extraId) ?? null
+    : null;
+
+  const camFilter = extraAtivo
+    ? { userId: userFilter, extraId: extraAtivo._id }
+    : { userId: userFilter, data, extraId: null };
+
+  const caminhaoDocs = await CaminhaoModel.find(camFilter)
+    .select('expedienteId extraId data horario registradoEm quantidadeCaixas valorComissao identificacao botaoLabel botaoCor')
+    .sort({ registradoEm: -1, createdAt: -1 })
+    .lean();
 
   const weekDocs = dedupeExpedientesForRead(weekDocsRaw, userId);
 
   const expedientesSemana = weekDocs.map(mapExpedienteDoc);
+  const extrasSemana = allExtras.filter(
+    (e) => e.data >= minWeekDate && e.data <= semanaFim
+  );
   const presenteismoSemana = avaliarPresenteismoSemana(
     semanaInicio,
     expedientesSemana,
     config,
     operationalToday,
-    excecoesAtivas
+    excecoesAtivas,
+    extrasSemana
   );
 
   const expediente = expedientesSemana.find((e) => e.data === data) ?? null;
@@ -508,15 +561,37 @@ export async function carregarDetalheDia(
   const adiarEx = excecoesDia.find((e) => e.tipo === 'adiar_pagamento');
 
   const caminhoes = caminhaoDocs.map(mapCaminhaoDoc);
-  const resumoDia = calcularResumoDia(
-    data,
-    expediente,
-    caminhoes,
-    presenteismoSemana,
-    config
-  );
+  const resumoDia = extraAtivo
+    ? {
+        ...calcularResumoDia(
+          data,
+          { status: 'trabalhado', diariaBase: extraAtivo.diariaBase },
+          caminhoes,
+          presenteismoSemana,
+          config
+        ),
+        ehExtra: true,
+        extraId: extraAtivo._id,
+        turnoExtraCodigo: extraAtivo.turnoCodigo,
+      }
+    : {
+        ...calcularResumoDia(
+          data,
+          expediente,
+          caminhoes,
+          presenteismoSemana,
+          config
+        ),
+        ehExtra: false,
+        extraId: null,
+        quantidadeExtrasHoje: extrasDoDia.length,
+        totalExtrasHoje: extrasDoDia.reduce(
+          (s, ex) => s + (Number(ex.diariaBase) || 0),
+          0
+        ),
+      };
 
-  if (!expediente && semOpEx) {
+  if (!extraAtivo && !expediente && semOpEx) {
     resumoDia.status = 'folga';
     resumoDia.origemExcecao = true;
     resumoDia.excecaoTipo = 'sem_operacao';
@@ -530,6 +605,28 @@ export async function carregarDetalheDia(
     resumoDia.excecaoMotivo = adiarEx.motivo;
   }
 
+  // Navegação cronológica < e > incluindo extras do mesmo dia e dias vizinhos
+  const prevSlots = buildDaySlots(
+    prevDay,
+    config,
+    allExtras.filter((e) => e.data === prevDay)
+  );
+  const curSlots = buildDaySlots(data, config, extrasDoDia);
+  const nextSlots = buildDaySlots(
+    nextDay,
+    config,
+    allExtras.filter((e) => e.data === nextDay)
+  );
+  const curIdx = curSlots.findIndex((s) =>
+    extraAtivo ? s.extraId === extraAtivo._id : s.extraId === null
+  );
+  const prevSlot =
+    curIdx > 0 ? curSlots[curIdx - 1] : prevSlots[prevSlots.length - 1];
+  const nextSlot =
+    curIdx >= 0 && curIdx < curSlots.length - 1
+      ? curSlots[curIdx + 1]
+      : nextSlots[0];
+
   return {
     data,
     ehFechamentoFolha: isPayrollClosingDateByConfig(data, config),
@@ -540,5 +637,9 @@ export async function carregarDetalheDia(
     presenteismoSemana,
     resumoDia,
     excecoesDia,
+    extraAtivo,
+    extrasDoDia,
+    prevSlot,
+    nextSlot,
   };
 }

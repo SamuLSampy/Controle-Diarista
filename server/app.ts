@@ -12,6 +12,7 @@ import { authRouter } from './routes/auth.js';
 import { caminhoesRouter } from './routes/caminhoes.js';
 import { configuracoesRouter } from './routes/configuracoes.js';
 import { expedientesRouter } from './routes/expedientes.js';
+import { extrasRouter } from './routes/extras.js';
 import { resumoRouter } from './routes/resumo.js';
 
 const LOCAL_DEV_ORIGIN_REGEX =
@@ -89,6 +90,7 @@ app.use('/api/auth', authRouter);
 app.use('/api/admin', requireAdmin, adminRouter);
 app.use('/api/configuracoes', configuracoesRouter);
 app.use('/api/expedientes', expedientesRouter);
+app.use('/api/extras', extrasRouter);
 app.use('/api/caminhoes', caminhoesRouter);
 app.use('/api', resumoRouter);
 

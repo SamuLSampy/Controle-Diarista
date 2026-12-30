@@ -15,6 +15,7 @@ import { getReadUserIds } from '../auth.js';
 import { ensureDatabaseConnected } from '../db.js';
 import { CaminhaoModel } from '../models/Caminhao.js';
 import { ExpedienteModel } from '../models/Expediente.js';
+import { TurnoExtraModel } from '../models/TurnoExtra.js';
 import {
   carregarDetalheDia,
   getOrCreateConfiguracao,
@@ -113,6 +114,60 @@ caminhoesRouter.post('/', async (req, res, next) => {
     const horario = isValidHHmm(body.horario) ? body.horario : horaLocal;
     const identificacao =
       typeof body.identificacao === 'string' ? body.identificacao.trim() : '';
+
+    const rawExtraId =
+      typeof body.extraId === 'string' && body.extraId.trim()
+        ? body.extraId.trim()
+        : null;
+
+    if (rawExtraId) {
+      if (!mongoose.isValidObjectId(rawExtraId)) {
+        res.status(400).json({ error: 'ID de turno extra inválido.' });
+        return;
+      }
+      const extraDoc = await TurnoExtraModel.findOne({
+        _id: rawExtraId,
+        userId,
+      }).lean();
+      if (!extraDoc) {
+        res.status(404).json({ error: 'Turno extra não encontrado.' });
+        return;
+      }
+      const isLiveExtra =
+        extraDoc.data === dataLocal && (!body.horario || body.horario === horaLocal);
+      const registradoEmExtra = isLiveExtra
+        ? new Date()
+        : computeTruckRecordedAt(
+            extraDoc.data,
+            horario,
+            extraDoc.horarioInicio,
+            extraDoc.horarioFim
+          );
+      const created = await CaminhaoModel.create({
+        userId,
+        extraId: extraDoc._id,
+        data: extraDoc.data,
+        horario,
+        registradoEm: registradoEmExtra,
+        quantidadeCaixas,
+        valorComissao,
+        identificacao,
+        botaoLabel,
+        botaoCor,
+      });
+      const dia = await carregarDetalheDia(
+        userId,
+        extraDoc.data,
+        dataLocal,
+        horaLocal,
+        String(extraDoc._id)
+      );
+      res.status(201).json({
+        caminhao: mapCaminhaoDoc(created),
+        dia,
+      });
+      return;
+    }
 
     const semanaInicio = getOperationalWeekStart(data, config);
 
@@ -273,7 +328,13 @@ caminhoesRouter.put('/:id', async (req, res, next) => {
     existing.valorComissao = valorComissao;
     await existing.save();
 
-    const dia = await carregarDetalheDia(userId, existing.data, dataLocal, horaLocal);
+    const dia = await carregarDetalheDia(
+      userId,
+      existing.data,
+      dataLocal,
+      horaLocal,
+      existing.extraId ? String(existing.extraId) : null
+    );
     res.json({
       caminhao: mapCaminhaoDoc(existing),
       dia,
@@ -305,7 +366,13 @@ caminhoesRouter.delete('/:id', async (req, res, next) => {
 
     const dataLocal = resolveHoje(req.query.dataLocal ?? req.query.hoje);
     const horaLocal = resolveHora(req.query.horaLocal);
-    const dia = await carregarDetalheDia(userId, deleted.data, dataLocal, horaLocal);
+    const dia = await carregarDetalheDia(
+      userId,
+      deleted.data,
+      dataLocal,
+      horaLocal,
+      deleted.extraId ? String(deleted.extraId) : null
+    );
     res.json({
       deletedId: String(deleted._id),
       dia,

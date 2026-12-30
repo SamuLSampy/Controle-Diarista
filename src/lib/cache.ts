@@ -203,9 +203,13 @@ function setScoped(scope: string, subKey: string, value: unknown): void {
 
 export function getCachedExpediente(
   scope: string,
-  data: string
+  data: string,
+  extraId?: string | null
 ): ExpedienteDetalheResponse | null {
-  return getScoped<ExpedienteDetalheResponse>(scope, `exp:${data}`);
+  return getScoped<ExpedienteDetalheResponse>(
+    scope,
+    `exp:${data}:${extraId || 'normal'}`
+  );
 }
 
 export function getLatestCachedExpediente(
@@ -223,7 +227,8 @@ export function setCachedExpediente(
   detalhe: ExpedienteDetalheResponse,
   isLatest = false
 ): void {
-  setScoped(scope, `exp:${detalhe.data}`, detalhe);
+  const slotKey = detalhe.extraAtivo?._id || 'normal';
+  setScoped(scope, `exp:${detalhe.data}:${slotKey}`, detalhe);
   if (isLatest) {
     setScoped(scope, 'exp:latest', detalhe);
   }

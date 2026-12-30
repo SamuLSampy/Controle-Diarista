@@ -4,6 +4,7 @@ import type { CorBotao } from '../../shared/types.js';
 export interface CaminhaoDoc {
   userId: string;
   expedienteId?: Types.ObjectId;
+  extraId?: Types.ObjectId | null;
   data: string;
   horario: string;
   registradoEm: Date;
@@ -20,6 +21,7 @@ const CaminhaoSchema = new Schema<CaminhaoDoc>(
   {
     userId: { type: String, required: true, default: 'local', index: true },
     expedienteId: { type: Schema.Types.ObjectId, ref: 'Expediente', index: true },
+    extraId: { type: Schema.Types.ObjectId, ref: 'TurnoExtra', default: null, index: true },
     data: { type: String, required: true, index: true },
     horario: { type: String, required: true },
     registradoEm: { type: Date, required: true, default: Date.now },

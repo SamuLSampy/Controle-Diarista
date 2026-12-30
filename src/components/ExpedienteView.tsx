@@ -23,6 +23,7 @@ import type {
   CaminhaoDTO,
   CorBotao,
   ExpedienteDetalheResponse,
+  SlotTurnoRef,
   StatusExpediente,
 } from '../../shared/types';
 import { api } from '../lib/api';
@@ -32,8 +33,10 @@ import {
   formatDateShortLabel,
   formatDayMonthBR,
   getLocalTimeHHmm,
+  getLocalTodayStr,
 } from '../lib/format';
 import { CaminhaoEditModal } from './CaminhaoEditModal';
+import { ExtraModal } from './ExtraModal';
 import { PresenteismoBanner } from './PresenteismoBanner';
 
 interface ExpedienteViewProps {
@@ -41,6 +44,7 @@ interface ExpedienteViewProps {
   activeShiftDate: string;
   loading: boolean;
   onSelectDate: (dateStr: string) => void;
+  onSelectSlot?: (slot: SlotTurnoRef) => void;
   onGoCurrentShift: () => void;
   onUpdated: (novoDetalhe: ExpedienteDetalheResponse) => void;
   onOpenCustomButtons: () => void;
@@ -52,6 +56,7 @@ export function ExpedienteView({
   activeShiftDate,
   loading,
   onSelectDate,
+  onSelectSlot,
   onGoCurrentShift,
   onUpdated,
   onOpenCustomButtons,
@@ -63,6 +68,8 @@ export function ExpedienteView({
   const [confirmFaltaOpen, setConfirmFaltaOpen] = useState(false);
   const [editingCaminhao, setEditingCaminhao] = useState<CaminhaoDTO | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [extraModalOpen, setExtraModalOpen] = useState(false);
+  const [confirmRemoveExtra, setConfirmRemoveExtra] = useState(false);
 
   if (loading && !detalhe) {
     return (
@@ -94,10 +101,41 @@ export function ExpedienteView({
     resumoDia,
     data,
     turnoInfo,
+    extraAtivo,
+    extrasDoDia,
+    prevSlot,
+    nextSlot,
   } = detalhe;
-  const currentStatus = expediente?.status ?? null;
+  const isViewingExtra = Boolean(extraAtivo);
+  const currentStatus = isViewingExtra ? 'trabalhado' : expediente?.status ?? null;
   const isScheduledFolga = config.diasFolgaSemana?.includes(getDayOfWeekISO(data)) ?? false;
-  const isCurrentActiveShift = data === activeShiftDate;
+  const isCurrentActiveShift = !isViewingExtra && data === activeShiftDate;
+  const navigateSlot = (slot: SlotTurnoRef) => {
+    setConfirmRemoveExtra(false);
+    if (onSelectSlot) onSelectSlot(slot);
+    else onSelectDate(slot.data);
+  };
+  const handleRemoveExtra = async () => {
+    if (!extraAtivo) return;
+    if (!confirmRemoveExtra) {
+      setConfirmRemoveExtra(true);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await api.deleteExtra(extraAtivo._id);
+      setConfirmRemoveExtra(false);
+      onUpdated(res.dia);
+      onNotify('info', `Extra ${extraAtivo.turnoCodigo} removido.`);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Erro ao remover turno extra.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
   const nowHHmm = getLocalTimeHHmm();
   const waitingShiftStart =
     currentStatus === null &&
@@ -191,6 +229,7 @@ export function ExpedienteView({
       const payload = btn
         ? {
             data,
+            extraId: extraAtivo?._id ?? null,
             horario: getLocalTimeHHmm(),
             quantidadeCaixas: parsedCaixas,
             valorComissao: btn.valor,
@@ -200,6 +239,7 @@ export function ExpedienteView({
           }
         : {
             data,
+            extraId: extraAtivo?._id ?? null,
             horario: getLocalTimeHHmm(),
             quantidadeCaixas: parsedCaixas,
             valorComissao: autoMatch?.valor ?? config.botoesComissao[0]?.valor ?? 5,
@@ -274,12 +314,18 @@ export function ExpedienteView({
   return (
     <div className="space-y-4">
       {/* 0. Barra do Turno / Expediente Operacional */}
-      <section className="rounded-xl border border-[#1F1F1F] bg-[#0A0A0A] px-3 py-2.5">
+      <section
+        className={`rounded-xl border px-3 py-2.5 ${
+          isViewingExtra
+            ? 'border-cyan-500/40 bg-[#041316]'
+            : 'border-[#1F1F1F] bg-[#0A0A0A]'
+        }`}
+      >
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             aria-label="Turno anterior"
-            onClick={() => onSelectDate(addDays(data, -1))}
+            onClick={() => navigateSlot(prevSlot ?? { data: addDays(data, -1), extraId: null })}
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#222222] bg-black text-[#A1A1A1] hover:text-white active:scale-95"
           >
             <ChevronLeft className="h-4 w-4" />
@@ -287,25 +333,34 @@ export function ExpedienteView({
 
           <div className="min-w-0 flex-1 text-center">
             <div className="flex items-center justify-center gap-1.5">
-              {turnoInfo.isOvernight && (
-                <Moon className="h-3.5 w-3.5 text-[#888888] shrink-0" />
+              {isViewingExtra ? (
+                <span className="rounded border border-cyan-500/50 bg-cyan-500/15 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-cyan-300">
+                  Extra {extraAtivo?.turnoCodigo}
+                </span>
+              ) : (
+                turnoInfo.isOvernight && (
+                  <Moon className="h-3.5 w-3.5 text-[#888888] shrink-0" />
+                )
               )}
               <p className="truncate text-sm font-semibold tracking-tight text-white">
-                {config.nomeTurno ? `${config.nomeTurno} • ` : 'Turno '}
-                {formatDateShortLabel(data)}
+                {isViewingExtra
+                  ? formatDateShortLabel(data)
+                  : `${config.nomeTurno ? `${config.nomeTurno} • ` : 'Turno '}${formatDateShortLabel(data)}`}
               </p>
             </div>
             <p className="text-[11px] text-[#777777] tabular-nums">
-              {turnoInfo.isOvernight
-                ? `${formatDayMonthBR(data)} (${config.horarioInicioExpediente}) → ${formatDayMonthBR(shiftEndDate)} (${config.horarioFimExpediente})`
-                : `Horário ${config.horarioInicioExpediente} → ${config.horarioFimExpediente}`}
+              {isViewingExtra && extraAtivo
+                ? `Horário ${extraAtivo.horarioInicio} → ${extraAtivo.horarioFim}`
+                : turnoInfo.isOvernight
+                  ? `${formatDayMonthBR(data)} (${config.horarioInicioExpediente}) → ${formatDayMonthBR(shiftEndDate)} (${config.horarioFimExpediente})`
+                  : `Horário ${config.horarioInicioExpediente} → ${config.horarioFimExpediente}`}
             </p>
           </div>
 
           <button
             type="button"
             aria-label="Próximo turno"
-            onClick={() => onSelectDate(addDays(data, 1))}
+            onClick={() => navigateSlot(nextSlot ?? { data: addDays(data, 1), extraId: null })}
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#222222] bg-black text-[#A1A1A1] hover:text-white active:scale-95"
           >
             <ChevronRight className="h-4 w-4" />
@@ -313,31 +368,94 @@ export function ExpedienteView({
         </div>
 
         {(turnoInfo.inAfterMidnightPortion && isCurrentActiveShift) ||
-        !isCurrentActiveShift ? (
-          <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#1A1A1A] pt-2 text-[11px]">
-            {turnoInfo.inAfterMidnightPortion && isCurrentActiveShift ? (
+        !isCurrentActiveShift ||
+        (!isViewingExtra && extrasDoDia && extrasDoDia.length > 0) ? (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#1A1A1A] pt-2 text-[11px]">
+            {isViewingExtra ? (
+              <span className="font-medium text-cyan-300">
+                Dobrada separada • Diária {formatBRL(extraAtivo?.diariaBase ?? 0)}
+              </span>
+            ) : turnoInfo.inAfterMidnightPortion && isCurrentActiveShift ? (
               <span className="font-medium text-[#A1A1A1]">
                 Madrugada do turno noturno — lançamentos continuam neste expediente.
               </span>
-            ) : (
+            ) : !isCurrentActiveShift ? (
               <span className="font-medium text-amber-400">
                 Visualizando outro dia ({formatDayMonthBR(data)})
               </span>
+            ) : (
+              <span className="font-medium text-cyan-400">
+                {extrasDoDia?.length === 1
+                  ? `1 extra neste dia (${extrasDoDia[0].turnoCodigo})`
+                  : `${extrasDoDia?.length} extras neste dia`}
+              </span>
             )}
 
-            {!isCurrentActiveShift && (
-              <button
-                type="button"
-                onClick={onGoCurrentShift}
-                className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-black hover:bg-[#E5E5E5]"
-              >
-                <RotateCcw className="h-3 w-3" />
-                Turno atual
-              </button>
-            )}
+            <div className="flex items-center gap-1.5">
+              {!isViewingExtra && extrasDoDia && extrasDoDia.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigateSlot({ data, extraId: extrasDoDia[0]._id })
+                  }
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/20"
+                >
+                  Ver Extra ({extrasDoDia[0].turnoCodigo})
+                </button>
+              )}
+              {!isCurrentActiveShift && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmRemoveExtra(false);
+                    onGoCurrentShift();
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-black hover:bg-[#E5E5E5]"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Turno atual
+                </button>
+              )}
+            </div>
           </div>
         ) : null}
       </section>
+
+      {/* Botão Fazer Extra — entre o seletor < > e Presente / Falta */}
+      {!isViewingExtra ? (
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={() => setExtraModalOpen(true)}
+          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#1F1F1F] bg-[#0A0A0A] px-3 py-2 text-xs font-medium text-[#A1A1A1] transition hover:border-[#333333] hover:text-[#EDEDED] disabled:opacity-50 active:scale-[0.99]"
+        >
+          <Plus className="h-3.5 w-3.5 text-[#888888]" />
+          <span>Fazer Extra</span>
+        </button>
+      ) : (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-cyan-500/35 bg-black px-3 py-2.5 text-xs">
+          <button
+            type="button"
+            onClick={() => navigateSlot({ data, extraId: null })}
+            className="font-semibold text-[#EDEDED] hover:text-white"
+          >
+            ← Ir p/ turno normal
+          </button>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => void handleRemoveExtra()}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition active:scale-95 ${
+              confirmRemoveExtra
+                ? 'border-rose-500/60 bg-rose-500/20 text-rose-300'
+                : 'border-[#262626] bg-[#0A0A0A] text-[#A1A1A1] hover:text-rose-400'
+            }`}
+          >
+            <Trash2 className="h-3 w-3" />
+            {confirmRemoveExtra ? 'Confirmar exclusão' : 'Remover Extra'}
+          </button>
+        </div>
+      )}
 
       {/* Aviso de regra global/do turno ativa para este dia */}
       {detalhe.excecoesDia && detalhe.excecoesDia.length > 0 && (
@@ -374,6 +492,7 @@ export function ExpedienteView({
       )}
 
       {/* 1. Controle de Presença do Dia + Desativar (Feriado/Folga) */}
+      {!isViewingExtra && (
       <section aria-label="Controle de presença do dia" className="space-y-2">
         {currentStatus === 'folga' ? (
           <div className="rounded-xl border border-[#262626] bg-[#0A0A0A] p-3.5">
@@ -515,6 +634,7 @@ export function ExpedienteView({
           </div>
         )}
       </section>
+      )}
 
       {/* 2. Destaque de Comissão do Expediente */}
       <section
@@ -826,6 +946,16 @@ export function ExpedienteView({
           saving={submitting}
           onClose={() => setEditingCaminhao(null)}
           onSave={handleEditSave}
+        />
+      )}
+
+      {extraModalOpen && (
+        <ExtraModal
+          config={config}
+          initialDate={getLocalTodayStr()}
+          onClose={() => setExtraModalOpen(false)}
+          onCreated={(novoDia) => onUpdated(novoDia)}
+          onNotify={onNotify}
         />
       )}
     </div>

@@ -66,9 +66,28 @@ export interface ExpedienteDTO {
   observacoes: string;
 }
 
+export type CodigoTurnoExtra = 'T1' | 'T2' | 'T3';
+
+export interface TurnoExtraDTO {
+  _id: string;
+  data: string; // YYYY-MM-DD (data de início do turno extra)
+  turnoCodigo: CodigoTurnoExtra;
+  horarioInicio: string; // HH:mm
+  horarioFim: string; // HH:mm
+  diariaBase: number;
+  observacoes: string;
+}
+
+export interface SlotTurnoRef {
+  data: string;
+  extraId: string | null;
+  label?: string;
+}
+
 export interface CaminhaoDTO {
   _id: string;
   expedienteId?: string;
+  extraId?: string | null;
   data: string; // YYYY-MM-DD (data do turno operacional)
   horario: string; // HH:mm
   registradoEm: string; // ISO string
@@ -95,6 +114,7 @@ export interface DiaSemanaInfo {
   corDestaque?: CorBotao | null;
   origemExcecao?: boolean;
   excecaoMotivo?: string;
+  quantidadeExtras?: number;
 }
 
 export interface WeekPresenteismoDTO {
@@ -115,6 +135,7 @@ export interface WeekPresenteismoDTO {
   dias: DiaSemanaInfo[];
   datasTransferidasEntrada?: string[];
   datasAdiadasSaida?: string[];
+  quantidadeExtras?: number;
 }
 
 export interface TurnoInfoDTO {
@@ -142,6 +163,11 @@ export interface ResumoDiaDTO {
   excecaoCor?: CorBotao | null;
   excecaoMotivo?: string;
   origemExcecao?: boolean;
+  ehExtra?: boolean;
+  extraId?: string | null;
+  turnoExtraCodigo?: CodigoTurnoExtra | null;
+  totalExtrasHoje?: number;
+  quantidadeExtrasHoje?: number;
 }
 
 export interface ResumoSemanaDTO {
@@ -149,6 +175,8 @@ export interface ResumoSemanaDTO {
   semanaFimOperacional: string;
   presenteismo: WeekPresenteismoDTO;
   totalDiarias: number;
+  totalExtras?: number;
+  quantidadeExtras?: number;
   totalComissoes: number;
   totalPresenteismo: number;
   totalCaminhoes: number;
@@ -168,6 +196,8 @@ export interface ResumoPeriodoDTO {
   diasFalta: number;
   diasDesativados: number;
   totalDiarias: number;
+  totalExtras?: number;
+  quantidadeExtras?: number;
   totalPresenteismo: number;
   totalPresenteismoConfirmado: number;
   totalPresenteismoEmAndamento: number;
@@ -187,6 +217,11 @@ export interface ExpedienteDetalheResponse {
   presenteismoSemana: WeekPresenteismoDTO;
   resumoDia: ResumoDiaDTO;
   excecoesDia?: ExcecaoCalendarioDTO[];
+  extraAtivo?: TurnoExtraDTO | null;
+  extrasDoDia?: TurnoExtraDTO[];
+  prevSlot?: SlotTurnoRef;
+  nextSlot?: SlotTurnoRef;
+  turnoAutoResolvido?: SlotTurnoRef;
 }
 
 export interface ResumoCompletoResponse {
@@ -214,6 +249,7 @@ export interface CalendarioDiaDTO {
   excecaoTipo?: TipoExcecaoCalendario | null;
   excecaoMotivo?: string;
   origemExcecao?: boolean;
+  quantidadeExtras?: number;
 }
 
 export interface CalendarioMesResponse {
@@ -293,6 +329,8 @@ export interface ExportacaoDiaDTO {
   adiadoParaProximaFolha?: boolean;
   transferidoDaFolhaAnterior?: boolean;
   excecaoMotivo?: string;
+  ehExtra?: boolean;
+  turnoCodigo?: CodigoTurnoExtra | '';
 }
 
 export interface ExportacaoFolhaResponse {

@@ -148,9 +148,15 @@ export function ResumoView({
   );
 
   const totalBase = Math.max(1, periodo.totalGeral);
+  const totalExtrasPeriodo = periodo.totalExtras ?? 0;
+  const qtdExtrasPeriodo = periodo.quantidadeExtras ?? 0;
   const pctDiarias = Math.round((periodo.totalDiarias / totalBase) * 100);
+  const pctExtras = Math.round((totalExtrasPeriodo / totalBase) * 100);
   const pctPres = Math.round((periodo.totalPresenteismo / totalBase) * 100);
-  const pctCom = Math.max(0, 100 - pctDiarias - pctPres);
+  const pctCom = Math.max(0, 100 - pctDiarias - pctExtras - pctPres);
+
+  const totalExtrasSemana = semanaAtual.totalExtras ?? 0;
+  const qtdExtrasSemana = semanaAtual.quantidadeExtras ?? 0;
 
   const currentPeriodTarget =
     modo === 'folha'
@@ -265,11 +271,19 @@ export function ResumoView({
           valorDiarioConfig={config.valorPresenteismo}
         />
 
-        <div className="grid grid-cols-3 gap-2 text-center">
+        <div className="grid grid-cols-2 gap-2 text-center">
           <div className="rounded-lg border border-[#1F1F1F] bg-black px-2 py-2.5">
             <p className="text-[11px] text-[#777777]">Diárias</p>
-            <p className="mt-0.5 text-sm font-bold text-white tabular-nums">
+            <p className="mt-0.5 text-sm font-bold text-emerald-400 tabular-nums">
               {formatBRL(semanaAtual.totalDiarias)}
+            </p>
+          </div>
+          <div className="rounded-lg border border-[#1F1F1F] bg-black px-2 py-2.5">
+            <p className="text-[11px] text-[#777777]">
+              Extras{qtdExtrasSemana > 0 ? ` (${qtdExtrasSemana})` : ''}
+            </p>
+            <p className="mt-0.5 text-sm font-bold text-cyan-400 tabular-nums">
+              {formatBRL(totalExtrasSemana)}
             </p>
           </div>
           <div className="rounded-lg border border-[#1F1F1F] bg-black px-2 py-2.5">
@@ -403,6 +417,13 @@ export function ResumoView({
                   className="bg-emerald-400"
                   title={`Diárias (${pctDiarias}%)`}
                 />
+                {pctExtras > 0 && (
+                  <div
+                    style={{ width: `${pctExtras}%` }}
+                    className="bg-cyan-400"
+                    title={`Extras (${pctExtras}%)`}
+                  />
+                )}
                 <div
                   style={{ width: `${pctPres}%` }}
                   className="bg-amber-400"
@@ -414,8 +435,9 @@ export function ResumoView({
                   title={`Comissões (${pctCom}%)`}
                 />
               </div>
-              <div className="mt-1.5 flex justify-between text-[10px] font-medium text-[#888888] tabular-nums">
+              <div className="mt-1.5 flex flex-wrap justify-between gap-x-2 gap-y-1 text-[10px] font-medium text-[#888888] tabular-nums">
                 <span className="text-emerald-400">Diárias {pctDiarias}%</span>
+                <span className="text-cyan-400">Extras {pctExtras}%</span>
                 <span className="text-amber-400">Present. {pctPres}%</span>
                 <span className="text-sky-400">Comissões {pctCom}%</span>
               </div>
@@ -429,6 +451,20 @@ export function ResumoView({
             <span className="font-medium text-[#A1A1A1]">Diárias Fixas</span>
             <span className="font-bold text-white tabular-nums">
               {formatBRL(periodo.totalDiarias)}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between px-3.5 py-2.5">
+            <div>
+              <span className="font-medium text-[#A1A1A1]">Extras</span>
+              <p className="text-[11px] text-[#666666] tabular-nums">
+                {qtdExtrasPeriodo === 0
+                  ? 'Nenhum turno extra'
+                  : `${qtdExtrasPeriodo} ${qtdExtrasPeriodo === 1 ? 'extra' : 'extras'}`}
+              </p>
+            </div>
+            <span className="font-bold text-cyan-400 tabular-nums">
+              {formatBRL(totalExtrasPeriodo)}
             </span>
           </div>
 
@@ -464,36 +500,43 @@ export function ResumoView({
           </div>
         </div>
 
-        <div className="grid grid-cols-4 gap-2 pt-1 text-center">
-          <div className="rounded-lg border border-[#1F1F1F] bg-black p-2">
-            <div className="flex items-center justify-center gap-1 text-white">
-              <Truck className="h-3.5 w-3.5 text-sky-400" />
-              <span className="text-sm font-bold tabular-nums">
+        <div className="grid grid-cols-5 gap-1.5 pt-1 text-center">
+          <div className="rounded-lg border border-[#1F1F1F] bg-black px-1 py-2">
+            <div className="flex items-center justify-center gap-0.5 text-white">
+              <Truck className="h-3 w-3 text-sky-400 shrink-0" />
+              <span className="text-xs font-bold tabular-nums">
                 {periodo.totalCaminhoes}
               </span>
             </div>
-            <p className="text-[10px] font-medium text-[#777777]">Caminhões</p>
+            <p className="text-[9px] font-medium text-[#777777]">Cam.</p>
           </div>
 
-          <div className="rounded-lg border border-[#1F1F1F] bg-black p-2">
-            <p className="text-sm font-bold text-emerald-400 tabular-nums">
+          <div className="rounded-lg border border-[#1F1F1F] bg-black px-1 py-2">
+            <p className="text-xs font-bold text-emerald-400 tabular-nums">
               {periodo.diasTrabalhados}
             </p>
-            <p className="text-[10px] font-medium text-[#777777]">Trab.</p>
+            <p className="text-[9px] font-medium text-[#777777]">Trab.</p>
           </div>
 
-          <div className="rounded-lg border border-[#1F1F1F] bg-black p-2">
-            <p className="text-sm font-bold text-rose-400 tabular-nums">
+          <div className="rounded-lg border border-[#1F1F1F] bg-black px-1 py-2">
+            <p className="text-xs font-bold text-cyan-400 tabular-nums">
+              {qtdExtrasPeriodo}
+            </p>
+            <p className="text-[9px] font-medium text-[#777777]">Extras</p>
+          </div>
+
+          <div className="rounded-lg border border-[#1F1F1F] bg-black px-1 py-2">
+            <p className="text-xs font-bold text-rose-400 tabular-nums">
               {periodo.diasFalta}
             </p>
-            <p className="text-[10px] font-medium text-[#777777]">Faltas</p>
+            <p className="text-[9px] font-medium text-[#777777]">Faltas</p>
           </div>
 
-          <div className="rounded-lg border border-[#1F1F1F] bg-black p-2">
-            <p className="text-sm font-bold text-violet-400 tabular-nums">
+          <div className="rounded-lg border border-[#1F1F1F] bg-black px-1 py-2">
+            <p className="text-xs font-bold text-violet-400 tabular-nums">
               {periodo.diasDesativados}
             </p>
-            <p className="text-[10px] font-medium text-[#777777]">Folgas</p>
+            <p className="text-[9px] font-medium text-[#777777]">Folgas</p>
           </div>
         </div>
 

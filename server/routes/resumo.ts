@@ -17,6 +17,7 @@ import {
   isValidDateStr,
   isValidHHmm,
   parseDateStr,
+  resolveActiveShiftSelection,
 } from '../../shared/dates.js';
 import {
   avaliarPresenteismoSemana,
@@ -48,6 +49,7 @@ import {
 import { ensureDatabaseConnected } from '../db.js';
 import { CaminhaoModel } from '../models/Caminhao.js';
 import { ExpedienteModel } from '../models/Expediente.js';
+import { TurnoExtraModel } from '../models/TurnoExtra.js';
 import {
   carregarDetalheDia,
   dedupeExpedientesForRead,
@@ -55,6 +57,7 @@ import {
   getOrCreateConfiguracao,
   mapCaminhaoDoc,
   mapExpedienteDoc,
+  mapTurnoExtraDoc,
 } from '../services/financeiroService.js';
 
 export const resumoRouter = Router();
@@ -77,18 +80,23 @@ resumoRouter.get('/bootstrap', async (req, res, next) => {
         ? req.query.horaLocal
         : getBrazilTimeHHmm();
 
-    const turno = getOperationalShiftInfo(
-      dataLocal,
-      horaLocal,
-      config.horarioInicioExpediente,
-      config.horarioFimExpediente
-    );
-
     const clientId = getGoogleClientId();
     const readIds = getReadUserIds(userId);
     const readFilter = readIds.length > 1 ? { $in: readIds } : userId;
+
+    const recentExtraDocs = await TurnoExtraModel.find({
+      userId: readFilter,
+      data: { $gte: addDays(dataLocal, -1), $lte: addDays(dataLocal, 1) },
+    }).lean();
+    const active = resolveActiveShiftSelection(
+      dataLocal,
+      horaLocal,
+      config,
+      recentExtraDocs.map(mapTurnoExtraDoc)
+    );
+
     const [expedienteAtual, hasLocalData, isAdmin] = await Promise.all([
-      carregarDetalheDia(userId, turno.operationalDate, dataLocal, horaLocal),
+      carregarDetalheDia(userId, active.data, dataLocal, horaLocal, active.extraId),
       req.authUser
         ? Promise.resolve(false)
         : Promise.all([
@@ -97,6 +105,7 @@ resumoRouter.get('/bootstrap', async (req, res, next) => {
           ]).then(([e, c]) => e > 0 || c > 0),
       req.authUser ? isUserAdmin(userId) : Promise.resolve(false),
     ]);
+    expedienteAtual.turnoAutoResolvido = active;
 
     const renewedSessionToken = req.authUser
       ? setSessionCookie(req, res, req.authUser)
@@ -245,7 +254,7 @@ resumoRouter.get('/resumo', async (req, res, next) => {
     const readIds = getReadUserIds(userId);
     const userFilter = readIds.length > 1 ? { $in: readIds } : userId;
 
-    const [expDocsRaw, camDocs] = await Promise.all([
+    const [expDocsRaw, camDocs, extraDocsRaw] = await Promise.all([
       ExpedienteModel.find({
         userId: userFilter,
         data: { $gte: minExpDate, $lte: maxExpDate },
@@ -256,13 +265,20 @@ resumoRouter.get('/resumo', async (req, res, next) => {
         userId: userFilter,
         data: { $gte: minCamDate, $lte: maxCamDate },
       })
-        .select('expedienteId data horario registradoEm quantidadeCaixas valorComissao identificacao botaoLabel botaoCor')
+        .select('expedienteId extraId data horario registradoEm quantidadeCaixas valorComissao identificacao botaoLabel botaoCor')
+        .lean(),
+      TurnoExtraModel.find({
+        userId: userFilter,
+        data: { $gte: minExpDate, $lte: maxExpDate },
+      })
+        .sort({ data: 1, horarioInicio: 1 })
         .lean(),
     ]);
 
     const expDocs = dedupeExpedientesForRead(expDocsRaw, userId);
     const allExps = expDocs.map(mapExpedienteDoc);
     const allCams = camDocs.map(mapCaminhaoDoc);
+    const allExtras = extraDocsRaw.map(mapTurnoExtraDoc);
 
     const incomingWeekSet = new Set(incomingWeekDates);
     const expsSemanaAtual = allExps.filter(
@@ -275,6 +291,11 @@ resumoRouter.get('/resumo', async (req, res, next) => {
         (c.data >= currentWeekStart && c.data <= currentWeekEnd) ||
         incomingWeekSet.has(c.data)
     );
+    const extrasSemanaAtual = allExtras.filter(
+      (ex) =>
+        (ex.data >= currentWeekStart && ex.data <= currentWeekEnd) ||
+        incomingWeekSet.has(ex.data)
+    );
 
     const semanaAtual = calcularResumoSemana(
       currentWeekStart,
@@ -282,11 +303,13 @@ resumoRouter.get('/resumo', async (req, res, next) => {
       camsSemanaAtual,
       config,
       hojeData,
-      excecoesUser
+      excecoesUser,
+      extrasSemanaAtual
     );
 
     const expHoje = expsSemanaAtual.find((e) => e.data === hojeData) ?? null;
     const camsHoje = camsSemanaAtual.filter((c) => c.data === hojeData);
+    const extrasHoje = extrasSemanaAtual.filter((ex) => ex.data === hojeData);
     const hoje = calcularResumoDia(
       hojeData,
       expHoje,
@@ -294,6 +317,18 @@ resumoRouter.get('/resumo', async (req, res, next) => {
       semanaAtual.presenteismo,
       config
     );
+    if (extrasHoje.length > 0) {
+      const extrasDiaria = extrasHoje.reduce(
+        (s, ex) => s + (Number(ex.diariaBase) || 0),
+        0
+      );
+      const extrasPres =
+        extrasHoje.length * semanaAtual.presenteismo.valorPorDia;
+      hoje.quantidadeExtrasHoje = extrasHoje.length;
+      hoje.totalExtrasHoje = extrasDiaria;
+      hoje.presenteismoDia += extrasPres;
+      hoje.totalEstimado += extrasDiaria + extrasPres;
+    }
     const semOpHoje = excecoesUser.find(
       (e) => e.data === hojeData && e.tipo === 'sem_operacao'
     );
@@ -323,13 +358,19 @@ resumoRouter.get('/resumo', async (req, res, next) => {
         (e.data >= periodoWeekStart && e.data <= periodoWeekEnd) ||
         incomingPeriodSet.has(e.data)
     );
+    const extrasNoPeriodo = allExtras.filter(
+      (ex) =>
+        (ex.data >= periodoWeekStart && ex.data <= periodoWeekEnd) ||
+        incomingPeriodSet.has(ex.data)
+    );
     const periodo = calcularResumoPeriodo(
       { modo, inicio, fim, dataFechamento, label },
       expsNoPeriodo,
       camsNoPeriodo,
       config,
       hojeData,
-      excecoesUser
+      excecoesUser,
+      extrasNoPeriodo
     );
 
     const payload: ResumoCompletoResponse = {
@@ -402,7 +443,7 @@ resumoRouter.get('/calendario', async (req, res, next) => {
     const readIds = getReadUserIds(userId);
     const userFilter = readIds.length > 1 ? { $in: readIds } : userId;
 
-    const [expDocsRaw, camDocs] = await Promise.all([
+    const [expDocsRaw, camDocs, extraDocsRaw] = await Promise.all([
       ExpedienteModel.find({
         userId: userFilter,
         data: { $gte: queryMin, $lte: weekEndMax },
@@ -415,10 +456,17 @@ resumoRouter.get('/calendario', async (req, res, next) => {
       })
         .select('data valorComissao')
         .lean(),
+      TurnoExtraModel.find({
+        userId: userFilter,
+        data: { $gte: queryMin, $lte: weekEndMax },
+      })
+        .sort({ data: 1, horarioInicio: 1 })
+        .lean(),
     ]);
 
     const expDocs = dedupeExpedientesForRead(expDocsRaw, userId);
     const exps = expDocs.map(mapExpedienteDoc);
+    const allExtras = extraDocsRaw.map(mapTurnoExtraDoc);
 
     const expByDate = new Map(exps.map((e) => [e.data, e]));
     const expsByWeek = new Map<string, typeof exps>();
@@ -428,6 +476,17 @@ resumoRouter.get('/calendario', async (req, res, next) => {
       if (arr) arr.push(e);
       else expsByWeek.set(wk, [e]);
     }
+    const extrasByDate = new Map<string, typeof allExtras>();
+    const extrasByWeek = new Map<string, typeof allExtras>();
+    for (const ex of allExtras) {
+      const dArr = extrasByDate.get(ex.data);
+      if (dArr) dArr.push(ex);
+      else extrasByDate.set(ex.data, [ex]);
+      const wk = getOperationalWeekStart(ex.data, config);
+      const wArr = extrasByWeek.get(wk);
+      if (wArr) wArr.push(ex);
+      else extrasByWeek.set(wk, [ex]);
+    }
 
     const weekEvalCache = new Map<string, WeekPresenteismoDTO>();
     const getWeekEval = (wk: string): WeekPresenteismoDTO => {
@@ -435,14 +494,29 @@ resumoRouter.get('/calendario', async (req, res, next) => {
       if (!cached) {
         const list = [...(expsByWeek.get(wk) ?? [])];
         const seen = new Set(list.map((e) => e.data));
+        const wkExtras = [...(extrasByWeek.get(wk) ?? [])];
+        const seenEx = new Set(wkExtras.map((e) => e._id));
         for (const ex of getDatasTransferidasParaSemana(wk, config, excecoesUser)) {
           const inc = expByDate.get(ex.data);
           if (inc && !seen.has(inc.data)) {
             list.push(inc);
             seen.add(inc.data);
           }
+          for (const tEx of extrasByDate.get(ex.data) ?? []) {
+            if (!seenEx.has(tEx._id)) {
+              wkExtras.push(tEx);
+              seenEx.add(tEx._id);
+            }
+          }
         }
-        cached = avaliarPresenteismoSemana(wk, list, config, hojeData, excecoesUser);
+        cached = avaliarPresenteismoSemana(
+          wk,
+          list,
+          config,
+          hojeData,
+          excecoesUser,
+          wkExtras
+        );
         weekEvalCache.set(wk, cached);
       }
       return cached;
@@ -469,15 +543,22 @@ resumoRouter.get('/calendario', async (req, res, next) => {
       const exp = expByDate.get(data) ?? null;
       const semOpEx = semOpByDate.get(data);
       const adiarEx = adiarByDate.get(data);
+      const dayExtras = extrasByDate.get(data) ?? [];
       const weekEval = getWeekEval(getOperationalWeekStart(data, config));
       const camStat = camStatsByDate.get(data) ?? { total: 0, count: 0 };
 
       const statusEfetivo = exp?.status ?? (semOpEx ? 'folga' : null);
       const origemExcecao = !exp && Boolean(semOpEx);
+      const extraDiaria = dayExtras.reduce(
+        (s, ex) => s + (Number(ex.diariaBase) || 0),
+        0
+      );
+      const extraPres = dayExtras.length * weekEval.valorPorDia;
       const diariaBase =
-        statusEfetivo === 'trabalhado' ? Number(exp?.diariaBase ?? 0) : 0;
+        (statusEfetivo === 'trabalhado' ? Number(exp?.diariaBase ?? 0) : 0) +
+        extraDiaria;
       const presenteismoDia =
-        statusEfetivo === 'trabalhado' ? weekEval.valorPorDia : 0;
+        (statusEfetivo === 'trabalhado' ? weekEval.valorPorDia : 0) + extraPres;
 
       const corDestaque = adiarEx
         ? adiarEx.cor
@@ -512,6 +593,7 @@ resumoRouter.get('/calendario', async (req, res, next) => {
         ...(excecaoTipo ? { excecaoTipo } : {}),
         ...(excecaoMotivo ? { excecaoMotivo } : {}),
         ...(origemExcecao ? { origemExcecao: true } : {}),
+        ...(dayExtras.length > 0 ? { quantidadeExtras: dayExtras.length } : {}),
       });
     }
 
@@ -575,7 +657,7 @@ resumoRouter.get('/exportacao', async (req, res, next) => {
     const readIds = getReadUserIds(userId);
     const userFilter = readIds.length > 1 ? { $in: readIds } : userId;
 
-    const [expDocsRaw, camDocs] = await Promise.all([
+    const [expDocsRaw, camDocs, extraDocsRaw] = await Promise.all([
       ExpedienteModel.find({
         userId: userFilter,
         data: { $gte: minExpDate, $lte: periodoWeekEnd },
@@ -586,13 +668,20 @@ resumoRouter.get('/exportacao', async (req, res, next) => {
         userId: userFilter,
         data: { $gte: minCamDate, $lte: fim },
       })
-        .select('expedienteId data horario registradoEm quantidadeCaixas valorComissao identificacao botaoLabel botaoCor')
+        .select('expedienteId extraId data horario registradoEm quantidadeCaixas valorComissao identificacao botaoLabel botaoCor')
         .sort({ data: 1, registradoEm: 1 })
+        .lean(),
+      TurnoExtraModel.find({
+        userId: userFilter,
+        data: { $gte: minExpDate, $lte: periodoWeekEnd },
+      })
+        .sort({ data: 1, horarioInicio: 1 })
         .lean(),
     ]);
 
     const expDocs = dedupeExpedientesForRead(expDocsRaw, userId);
     const exps = expDocs.map(mapExpedienteDoc);
+    const extras = extraDocsRaw.map(mapTurnoExtraDoc);
     const allCaminhoes = camDocs.map(mapCaminhaoDoc);
     const caminhoes = allCaminhoes.filter((c) => {
       if (modo === 'folha' && incomingSet.has(c.data)) return true;
@@ -607,7 +696,8 @@ resumoRouter.get('/exportacao', async (req, res, next) => {
       caminhoes,
       config,
       hojeData,
-      excecoesUser
+      excecoesUser,
+      extras
     );
 
     const dias = montarDiasExportacao(
@@ -618,7 +708,8 @@ resumoRouter.get('/exportacao', async (req, res, next) => {
       config,
       hojeData,
       excecoesUser,
-      modo
+      modo,
+      extras
     );
 
     const payload: ExportacaoFolhaResponse = {

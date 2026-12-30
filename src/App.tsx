@@ -4,6 +4,7 @@ import type {
   AuthMeResponse,
   ConfiguracaoDTO,
   ExpedienteDetalheResponse,
+  SlotTurnoRef,
 } from '../shared/types';
 import { AccountModal } from './components/AccountModal';
 import { AdminView } from './components/AdminView';
@@ -55,6 +56,7 @@ export function App() {
   const [selectedShiftDate, setSelectedShiftDate] = useState<string | null>(
     () => initialShiftDate
   );
+  const [selectedExtraId, setSelectedExtraId] = useState<string | null>(null);
   const [activeShiftDate, setActiveShiftDate] = useState<string>(
     () => initialShiftDate
   );
@@ -135,7 +137,8 @@ export function App() {
       setExpedienteAtual(boot.expedienteAtual);
       setConfig(boot.expedienteAtual.config);
       setActiveShiftDate(boot.expedienteAtual.turnoInfo.operationalDate);
-      setSelectedShiftDate(boot.expedienteAtual.turnoInfo.operationalDate);
+      setSelectedShiftDate(boot.expedienteAtual.data);
+      setSelectedExtraId(boot.expedienteAtual.extraAtivo?._id ?? null);
       setCachedExpediente(nextScope, boot.expedienteAtual, true);
       setDbConnected(true);
       setLoadingHoje(false);
@@ -160,12 +163,16 @@ export function App() {
   }, [notify, warmBackgroundTabs]);
 
   const loadExpediente = useCallback(
-    async (explicitDate?: string | null, scopeOverride?: string) => {
+    async (
+      explicitDate?: string | null,
+      scopeOverride?: string,
+      explicitExtraId?: string | null
+    ) => {
       const scope = scopeOverride ?? cacheScope;
       const reqId = ++expReqIdRef.current;
 
       if (explicitDate) {
-        const cached = getCachedExpediente(scope, explicitDate);
+        const cached = getCachedExpediente(scope, explicitDate, explicitExtraId);
         if (cached) {
           setExpedienteAtual(cached);
           setConfig(cached.config);
@@ -179,7 +186,7 @@ export function App() {
 
       try {
         const detalhe = explicitDate
-          ? await api.getExpediente(explicitDate)
+          ? await api.getExpediente(explicitDate, explicitExtraId)
           : await api.getExpedienteAtual();
 
         if (reqId !== expReqIdRef.current) return;
@@ -188,7 +195,10 @@ export function App() {
         setConfig(detalhe.config);
         setActiveShiftDate(detalhe.turnoInfo.operationalDate);
         if (!explicitDate) {
-          setSelectedShiftDate(detalhe.turnoInfo.operationalDate);
+          setSelectedShiftDate(detalhe.data);
+          setSelectedExtraId(detalhe.extraAtivo?._id ?? null);
+        } else {
+          setSelectedExtraId(detalhe.extraAtivo?._id ?? null);
         }
         setCachedExpediente(scope, detalhe, !explicitDate);
         setDbConnected(true);
@@ -233,9 +243,15 @@ export function App() {
       if (liveDate !== activeShiftDate) {
         setActiveShiftDate(liveDate);
         setSelectedShiftDate(liveDate);
+        setSelectedExtraId(null);
         setRefreshTrigger((v) => v + 1);
         loadExpediente(null);
-      } else if (!selectedShiftDate || selectedShiftDate === activeShiftDate) {
+      } else if (
+        !selectedShiftDate ||
+        selectedShiftDate === activeShiftDate ||
+        selectedExtraId !== null
+      ) {
+        // Sempre revalida automaticamente ao voltar pro app (troca de extra -> turno normal quando entrar no turno!)
         loadExpediente(null);
       }
     };
@@ -247,18 +263,26 @@ export function App() {
       window.removeEventListener('pageshow', syncActiveShiftOnResume);
       document.removeEventListener('visibilitychange', syncActiveShiftOnResume);
     };
-  }, [config, selectedShiftDate, activeShiftDate, loadExpediente]);
+  }, [config, selectedShiftDate, selectedExtraId, activeShiftDate, loadExpediente]);
 
   const handleSelectExpedienteDate = (dateStr: string) => {
     setSelectedShiftDate(dateStr);
-    loadExpediente(dateStr);
+    setSelectedExtraId(null);
+    loadExpediente(dateStr, undefined, null);
+  };
+
+  const handleSelectExpedienteSlot = (slot: SlotTurnoRef) => {
+    setSelectedShiftDate(slot.data);
+    setSelectedExtraId(slot.extraId);
+    loadExpediente(slot.data, undefined, slot.extraId);
   };
 
   const handleGoCurrentShift = () => {
     const liveDate = computeLiveOperationalDate(config);
     setActiveShiftDate(liveDate);
     setSelectedShiftDate(liveDate);
-    const cached = getCachedExpediente(cacheScope, liveDate);
+    setSelectedExtraId(null);
+    const cached = getCachedExpediente(cacheScope, liveDate, null);
     if (cached) {
       setExpedienteAtual(cached);
     }
@@ -271,10 +295,12 @@ export function App() {
     setExpedienteAtual(novoDetalhe);
     setConfig(novoDetalhe.config);
     setActiveShiftDate(novoDetalhe.turnoInfo.operationalDate);
+    setSelectedShiftDate(novoDetalhe.data);
+    setSelectedExtraId(novoDetalhe.extraAtivo?._id ?? null);
     setCachedExpediente(
       cacheScope,
       novoDetalhe,
-      novoDetalhe.data === novoDetalhe.turnoInfo.operationalDate
+      !novoDetalhe.extraAtivo && novoDetalhe.data === novoDetalhe.turnoInfo.operationalDate
     );
     invalidateFinancialCaches(cacheScope);
     setRefreshTrigger((v) => v + 1);
@@ -282,7 +308,7 @@ export function App() {
 
   const handleGlobalDataChanged = () => {
     invalidateFinancialCaches(cacheScope);
-    loadExpediente(selectedShiftDate);
+    loadExpediente(selectedShiftDate, undefined, selectedExtraId);
     setRefreshTrigger((v) => v + 1);
   };
 
@@ -353,6 +379,7 @@ export function App() {
             activeShiftDate={activeShiftDate}
             loading={loadingHoje}
             onSelectDate={handleSelectExpedienteDate}
+            onSelectSlot={handleSelectExpedienteSlot}
             onGoCurrentShift={handleGoCurrentShift}
             onUpdated={handleHojeUpdated}
             onOpenCustomButtons={() => {
