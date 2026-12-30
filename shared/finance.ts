@@ -255,8 +255,6 @@ export function avaliarPresenteismoSemana(
   let diasFalta = 0;
   let diasTrabalhados = 0;
   let diasDesativados = 0;
-  let incomingWorkDays = 0;
-  let outgoingWorkDays = 0;
   let quantidadeExtrasPagos = 0;
 
   const dias: DiaSemanaInfo[] = [];
@@ -273,7 +271,6 @@ export function avaliarPresenteismoSemana(
     const qExtras = extraCountByDate.get(d) ?? 0;
     quantidadeExtrasPagos += qExtras;
 
-    if (!ehFolgaFixa) incomingWorkDays += 1;
     if (st === 'falta') diasFalta += 1;
     else if (st === 'trabalhado') diasTrabalhados += 1;
     else if (st === 'folga' && !ehFolgaFixa) diasDesativados += 1;
@@ -299,7 +296,6 @@ export function avaliarPresenteismoSemana(
     const adiarEx = adiarByDate.get(d);
 
     if (outgoingDeferredSet.has(d) && adiarEx) {
-      if (!ehFolgaFixa) outgoingWorkDays += 1;
       dias.push({
         data: d,
         diaSemanaLabel: getShortWeekdayLabelForDate(d),
@@ -339,19 +335,6 @@ export function avaliarPresenteismoSemana(
     });
   }
 
-  const diasUteisFixos = Math.max(0, 7 - folgasFixas.size);
-  const metaBase =
-    diasUteisFixos === 0
-      ? 0
-      : Math.min(
-          diasUteisFixos,
-          Math.max(1, Math.min(7, Math.trunc(config.metaDiasSemana || diasUteisFixos)))
-        );
-  const metaEfetiva = Math.max(
-    0,
-    metaBase - outgoingWorkDays + incomingWorkDays - diasDesativados
-  );
-
   const extraTransferencia: Partial<WeekPresenteismoDTO> = {};
   if (incomingDeferred.length > 0) {
     extraTransferencia.datasTransferidasEntrada = incomingDeferred.map((e) => e.data);
@@ -363,11 +346,6 @@ export function avaliarPresenteismoSemana(
     extraTransferencia.quantidadeExtras = quantidadeExtrasPagos;
   }
 
-  const extraSuffix =
-    quantidadeExtrasPagos > 0
-      ? ` • ${quantidadeExtrasPagos} ${quantidadeExtrasPagos === 1 ? 'extra' : 'extras'}`
-      : '';
-
   if (config.presenteismoAtivo === false) {
     return {
       semanaInicio: weekStart,
@@ -375,8 +353,8 @@ export function avaliarPresenteismoSemana(
       diasTrabalhados,
       diasFalta,
       diasDesativados,
-      metaDias: metaBase,
-      metaEfetiva,
+      metaDias: 0,
+      metaEfetiva: 0,
       semanaFechada,
       status: 'desativado',
       motivo: 'regra_desativada',
@@ -396,8 +374,8 @@ export function avaliarPresenteismoSemana(
       diasTrabalhados,
       diasFalta,
       diasDesativados,
-      metaDias: metaBase,
-      metaEfetiva,
+      metaDias: 0,
+      metaEfetiva: 0,
       semanaFechada,
       status: 'perdido',
       motivo: 'falta_na_semana',
@@ -410,116 +388,40 @@ export function avaliarPresenteismoSemana(
     };
   }
 
-  if (metaEfetiva === 0) {
-    if (quantidadeExtrasPagos > 0) {
-      const valorPorDia = Number(config.valorPresenteismo) || 0;
-      return {
-        semanaInicio: weekStart,
-        semanaFimOperacional: weekEnd,
-        diasTrabalhados,
-        diasFalta,
-        diasDesativados,
-        metaDias: metaBase,
-        metaEfetiva,
-        semanaFechada,
-        status: 'ativo',
-        motivo: 'meta_atingida',
-        valorPorDia,
-        valorTotal: quantidadeExtrasPagos * valorPorDia,
-        confirmado: true,
-        mensagem: `Presenteísmo ativo${extraSuffix}`,
-        dias,
-        ...extraTransferencia,
-      };
-    }
-    return {
-      semanaInicio: weekStart,
-      semanaFimOperacional: weekEnd,
-      diasTrabalhados,
-      diasFalta,
-      diasDesativados,
-      metaDias: metaBase,
-      metaEfetiva,
-      semanaFechada,
-      status: 'desativado',
-      motivo: 'sem_dias_ativos',
-      valorPorDia: 0,
-      valorTotal: 0,
-      confirmado: false,
-      mensagem: 'Semana sem dias ativos (folga/feriado)',
-      dias,
-      ...extraTransferencia,
-    };
-  }
-
-  if (diasTrabalhados >= metaEfetiva) {
-    const valorPorDia = Number(config.valorPresenteismo) || 0;
-    const valorTotal = (diasTrabalhados + quantidadeExtrasPagos) * valorPorDia;
-    const extraFolga =
-      diasDesativados > 0
-        ? ` • ${diasDesativados} ${diasDesativados === 1 ? 'folga' : 'folgas'}`
-        : '';
-    return {
-      semanaInicio: weekStart,
-      semanaFimOperacional: weekEnd,
-      diasTrabalhados,
-      diasFalta,
-      diasDesativados,
-      metaDias: metaBase,
-      metaEfetiva,
-      semanaFechada,
-      status: 'ativo',
-      motivo: 'meta_atingida',
-      valorPorDia,
-      valorTotal,
-      confirmado: true,
-      mensagem: `Presenteísmo da semana: Ativo (${diasTrabalhados}/${metaEfetiva} dias${extraFolga}${extraSuffix})`,
-      dias,
-      ...extraTransferencia,
-    };
-  }
-
-  if (semanaFechada) {
-    return {
-      semanaInicio: weekStart,
-      semanaFimOperacional: weekEnd,
-      diasTrabalhados,
-      diasFalta,
-      diasDesativados,
-      metaDias: metaBase,
-      metaEfetiva,
-      semanaFechada,
-      status: 'perdido',
-      motivo: 'semana_fechada_incompleta',
-      valorPorDia: 0,
-      valorTotal: 0,
-      confirmado: false,
-      mensagem: `Não atingiu a meta (${diasTrabalhados}/${metaEfetiva} dias)`,
-      dias,
-      ...extraTransferencia,
-    };
-  }
-
+  // Sem meta mínima: o presenteísmo vale para todos os dias trabalhados e extras
+  // e só é perdido quando o usuário marca explicitamente "Falta" na semana.
   const valorPorDia = Number(config.valorPresenteismo) || 0;
-  const extraFolga =
-    diasDesativados > 0
-      ? ` • ${diasDesativados} ${diasDesativados === 1 ? 'folga' : 'folgas'}`
-      : '';
+  const totalTurnos = diasTrabalhados + quantidadeExtrasPagos;
+  const valorTotal = totalTurnos * valorPorDia;
+  const partes: string[] = [];
+  if (diasTrabalhados > 0) {
+    partes.push(`${diasTrabalhados} ${diasTrabalhados === 1 ? 'dia' : 'dias'}`);
+  }
+  if (quantidadeExtrasPagos > 0) {
+    partes.push(
+      `${quantidadeExtrasPagos} ${quantidadeExtrasPagos === 1 ? 'extra' : 'extras'}`
+    );
+  }
+  const mensagem =
+    partes.length > 0
+      ? `Presenteísmo ativo (${partes.join(' • ')})`
+      : 'Presenteísmo ativo (sem faltas na semana)';
+
   return {
     semanaInicio: weekStart,
     semanaFimOperacional: weekEnd,
     diasTrabalhados,
     diasFalta,
     diasDesativados,
-    metaDias: metaBase,
-    metaEfetiva,
+    metaDias: 0,
+    metaEfetiva: 0,
     semanaFechada,
-    status: 'em_andamento',
-    motivo: 'em_progresso',
+    status: 'ativo',
+    motivo: 'meta_atingida',
     valorPorDia,
-    valorTotal: (diasTrabalhados + quantidadeExtrasPagos) * valorPorDia,
-    confirmado: false,
-    mensagem: `Em andamento (${diasTrabalhados}/${metaEfetiva} dias${extraFolga}${extraSuffix})`,
+    valorTotal,
+    confirmado: true,
+    mensagem,
     dias,
     ...extraTransferencia,
   };

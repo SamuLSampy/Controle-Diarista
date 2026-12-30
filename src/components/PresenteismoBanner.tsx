@@ -19,8 +19,6 @@ export function PresenteismoBanner({
     mensagem,
     valorTotal,
     dias,
-    metaEfetiva,
-    diasTrabalhados,
     diasDesativados,
     datasTransferidasEntrada,
     datasAdiadasSaida,
@@ -72,9 +70,8 @@ export function PresenteismoBanner({
             </p>
             <p className="mt-0.5 text-xs text-[#777777]">
               Semana {formatDayMonthBR(firstDisplayDate)} a{' '}
-              {formatDayMonthBR(lastDisplayDate)} • Meta{' '}
-              {metaEfetiva} {metaEfetiva === 1 ? 'dia' : 'dias'}
-              {diasDesativados > 0 ? ` (${diasDesativados} off)` : ''} •{' '}
+              {formatDayMonthBR(lastDisplayDate)}
+              {diasDesativados > 0 ? ` • ${diasDesativados} off` : ''} •{' '}
               {formatBRL(valorDiarioConfig)}/dia
             </p>
           </div>
@@ -88,11 +85,6 @@ export function PresenteismoBanner({
               ? 'R$ 0,00'
               : `${status === 'ativo' ? '+' : '~'}${formatBRL(valorTotal)}`}
           </span>
-          {status === 'em_andamento' && (
-            <p className="mt-0.5 text-[10px] font-medium text-[#777777] tabular-nums">
-              {diasTrabalhados}/{metaEfetiva} em aberto
-            </p>
-          )}
         </div>
       </div>
 

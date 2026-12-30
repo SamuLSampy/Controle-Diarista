@@ -587,44 +587,27 @@ export function ConfiguracoesView({
             </div>
 
             {presenteismoAtivo && (
-              <div className="grid grid-cols-2 gap-3 pt-1">
-                <div>
-                  <label
-                    htmlFor="cfg-presenteismo"
-                    className="mb-1 block text-xs font-medium text-[#A1A1A1]"
-                  >
-                    Valor / Dia (R$)
-                  </label>
-                  <input
-                    id="cfg-presenteismo"
-                    type="number"
-                    step="0.01"
-                    min={0}
-                    required
-                    value={valorPresenteismo}
-                    onChange={(e) => setValorPresenteismo(e.target.value)}
-                    className="w-full rounded-lg border border-[#262626] bg-[#0A0A0A] px-3 py-2 text-sm font-bold text-white tabular-nums focus:border-white/50 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="cfg-meta"
-                    className="mb-1 block text-xs font-medium text-[#A1A1A1]"
-                  >
-                    Meta Dias / Semana
-                  </label>
-                  <input
-                    id="cfg-meta"
-                    type="number"
-                    min={1}
-                    max={7}
-                    required
-                    value={metaDiasSemana}
-                    onChange={(e) => setMetaDiasSemana(e.target.value)}
-                    className="w-full rounded-lg border border-[#262626] bg-[#0A0A0A] px-3 py-2 text-sm font-bold text-white tabular-nums focus:border-white/50 focus:outline-none"
-                  />
-                </div>
+              <div className="space-y-1.5 pt-1">
+                <label
+                  htmlFor="cfg-presenteismo"
+                  className="block text-xs font-medium text-[#A1A1A1]"
+                >
+                  Valor / Dia (R$)
+                </label>
+                <input
+                  id="cfg-presenteismo"
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  required
+                  value={valorPresenteismo}
+                  onChange={(e) => setValorPresenteismo(e.target.value)}
+                  className="w-full rounded-lg border border-[#262626] bg-[#0A0A0A] px-3 py-2 text-sm font-bold text-white tabular-nums focus:border-white/50 focus:outline-none"
+                />
+                <p className="text-[11px] text-[#777777]">
+                  Somado em cada dia trabalhado (e extras) e zerado apenas se você marcar{' '}
+                  <strong className="text-[#A1A1A1]">Falta</strong> na semana.
+                </p>
               </div>
             )}
           </div>

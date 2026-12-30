@@ -219,7 +219,6 @@ test('presenteísmo semanal: ativo, falta zera tudo, dia desativado (Natal/folga
   );
   assert.equal(natalEval.status, 'ativo');
   assert.equal(natalEval.diasDesativados, 1);
-  assert.equal(natalEval.metaEfetiva, 5);
   assert.equal(natalEval.diasTrabalhados, 5);
   assert.equal(natalEval.valorTotal, 50);
 
@@ -242,16 +241,22 @@ test('presenteísmo semanal: ativo, falta zera tudo, dia desativado (Natal/folga
   assert.equal(faltaEval.valorPorDia, 0);
   assert.equal(faltaEval.valorTotal, 0);
 
-  // 3) Se reativar o dia (remover a folga) numa semana fechada com só 5 trabalhados -> perdido
-  const reactivatedIncomplete = natalWeek.filter((e) => e.data !== '2026-12-25');
-  const incompleteEval = avaliarPresenteismoSemana(
+  // 3) Nova regra sem meta: semana fechada com apenas 2 dias trabalhados e SEM Falta -> ATIVO (+20)!
+  const twoDaysNoAbsence = [
+    makeExpediente('2026-12-21', 'trabalhado'),
+    makeExpediente('2026-12-22', 'trabalhado'),
+  ];
+  const twoDaysEval = avaliarPresenteismoSemana(
     weekStart,
-    reactivatedIncomplete,
+    twoDaysNoAbsence,
     DEFAULT_CONFIG,
     '2026-12-28'
   );
-  assert.equal(incompleteEval.status, 'perdido');
-  assert.equal(incompleteEval.motivo, 'semana_fechada_incompleta');
+  assert.equal(twoDaysEval.status, 'ativo');
+  assert.equal(twoDaysEval.confirmado, true);
+  assert.equal(twoDaysEval.diasTrabalhados, 2);
+  assert.equal(twoDaysEval.valorPorDia, 10);
+  assert.equal(twoDaysEval.valorTotal, 20);
 
   // 4) Presenteísmo desativado nas configurações -> status 'desativado', 0
   const disabledEval = avaliarPresenteismoSemana(
@@ -407,7 +412,6 @@ test('semana operacional dinâmica (Quinta a Quarta com Domingo trabalhado e fol
     '2026-12-17'
   );
   assert.equal(evalFeriado.status, 'ativo');
-  assert.equal(evalFeriado.metaEfetiva, 5);
   assert.equal(evalFeriado.valorTotal, 50);
 
   // Falta no Domingo -> perdido (0)
@@ -1021,7 +1025,6 @@ test('exceção sem_operacao desativa dia, reduz meta e respeita prioridade do u
   assert.equal(evAuto.dias[0].status, 'folga');
   assert.equal(evAuto.dias[0].origemExcecao, true);
   assert.equal(evAuto.dias[0].corDestaque, 'cyan');
-  assert.equal(evAuto.metaEfetiva, 5);
   assert.equal(evAuto.status, 'ativo');
   assert.equal(evAuto.valorTotal, 50);
 
@@ -1030,7 +1033,6 @@ test('exceção sem_operacao desativa dia, reduz meta e respeita prioridade do u
   const evOverride = avaliarPresenteismoSemana('2026-12-24', expsCom24, cfg, '2026-12-31', excecoes);
   assert.equal(evOverride.dias[0].status, 'trabalhado');
   assert.equal(Boolean(evOverride.dias[0].origemExcecao), false);
-  assert.equal(evOverride.metaEfetiva, 6);
   assert.equal(evOverride.diasTrabalhados, 6);
   assert.equal(evOverride.valorTotal, 60);
 });
@@ -1097,7 +1099,6 @@ test('adiar_pagamento em 23/12 + sem_operacao em 24/12 move QUA 23 para antes de
 
   // Folha 1 (17/12 a 23/12): paga 5 dias (17, 18, 20, 21, 22) + R$ 10 comissão; 23 marcado como adiado
   const sem1 = calcularResumoSemana('2026-12-17', allExps, allCams, cfg, '2026-12-31', excecoes);
-  assert.equal(sem1.presenteismo.metaEfetiva, 5);
   assert.equal(sem1.presenteismo.status, 'ativo');
   assert.equal(sem1.totalDiarias, 5 * 120);
   assert.equal(sem1.totalPresenteismo, 5 * 10);
@@ -1128,7 +1129,6 @@ test('adiar_pagamento em 23/12 + sem_operacao em 24/12 move QUA 23 para antes de
   assert.equal(sem2.presenteismo.dias[1].data, '2026-12-24');
   assert.equal(sem2.presenteismo.dias[1].status, 'folga');
   assert.equal(sem2.presenteismo.dias[1].corDestaque, 'cyan');
-  assert.equal(sem2.presenteismo.metaEfetiva, 6); // 6 - 0 + 1 (23) - 1 (24) = 6
   assert.equal(sem2.presenteismo.diasTrabalhados, 6); // 23 + 25,27,28,29,30
   assert.equal(sem2.totalDiarias, 6 * 120);
   assert.equal(sem2.totalPresenteismo, 6 * 10);
