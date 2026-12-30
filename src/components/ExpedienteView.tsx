@@ -419,6 +419,50 @@ export function ExpedienteView({
             </div>
           </div>
         ) : null}
+
+        {detalhe.excecoesDia && detalhe.excecoesDia.length > 0 && (
+          <div className="mt-2.5 space-y-1 border-t border-[#181818] pt-2 text-center">
+            {detalhe.excecoesDia.map((ex) => {
+              const st = DAY_HIGHLIGHT_STYLES[ex.cor] ?? DAY_HIGHLIGHT_STYLES.violet;
+              const isOverridden =
+                ex.tipo === 'sem_operacao' && currentStatus === 'trabalhado';
+              return (
+                <div key={ex._id}>
+                  <p className="inline-flex items-center justify-center gap-1.5 text-[11px] font-normal text-[#888888]">
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                        ex.tipo === 'adiar_pagamento' ? 'bg-sky-400/80' : st.dot
+                      }`}
+                    />
+                    <span>
+                      {ex.tipo === 'adiar_pagamento' ? (
+                        <>
+                          Pagamento transferido para a{' '}
+                          <span className="text-[#C8C8C8]">próxima folha</span>
+                        </>
+                      ) : isOverridden ? (
+                        <>
+                          Sem operação no turno{' '}
+                          <span className="text-[#C8C8C8]">(seu Presente prevalece)</span>
+                        </>
+                      ) : (
+                        <>
+                          Sem operação no turno —{' '}
+                          <span className="text-[#C8C8C8]">não conta falta</span>
+                        </>
+                      )}
+                    </span>
+                  </p>
+                  {ex.motivo && (
+                    <p className="mt-0.5 text-[10px] font-normal text-[#666666]">
+                      {ex.motivo}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Botão Fazer Extra — entre o seletor < > e Presente / Falta */}
@@ -454,40 +498,6 @@ export function ExpedienteView({
             <Trash2 className="h-3 w-3" />
             {confirmRemoveExtra ? 'Confirmar exclusão' : 'Remover Extra'}
           </button>
-        </div>
-      )}
-
-      {/* Aviso de regra global/do turno ativa para este dia */}
-      {detalhe.excecoesDia && detalhe.excecoesDia.length > 0 && (
-        <div className="space-y-2">
-          {detalhe.excecoesDia.map((ex) => {
-            const st = DAY_HIGHLIGHT_STYLES[ex.cor] ?? DAY_HIGHLIGHT_STYLES.violet;
-            const isOverridden =
-              ex.tipo === 'sem_operacao' && currentStatus === 'trabalhado';
-            return (
-              <div
-                key={ex._id}
-                className={`rounded-xl border px-3.5 py-2.5 text-xs ${st.pill}`}
-              >
-                <p className="font-bold">
-                  {ex.tipo === 'adiar_pagamento'
-                    ? 'Pagamento transferido para a próxima folha'
-                    : isOverridden
-                      ? 'Sem Operação no turno (seu registro Presente prevalece)'
-                      : 'Sem Operação configurada para o turno'}
-                </p>
-                {ex.motivo && (
-                  <p className="mt-0.5 text-[11px] opacity-85">{ex.motivo}</p>
-                )}
-                {ex.tipo === 'sem_operacao' && !isOverridden && (
-                  <p className="mt-0.5 text-[11px] opacity-80">
-                    Não conta falta nem prejudica o presenteísmo. Se trabalhou
-                    hoje, toque em Presente.
-                  </p>
-                )}
-              </div>
-            );
-          })}
         </div>
       )}
 
